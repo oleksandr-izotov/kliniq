@@ -33,6 +33,18 @@ class SessionCookieService {
                 .maxAge(COOKIE_TTL)
                 .build()
         response.addHeader("Set-Cookie", cookie.toString())
+        // A new session gets a new CSRF token: drop the pre-login one so a
+        // token planted before sign-in can't ride into the session. The next
+        // request re-issues a fresh XSRF-TOKEN (eager generation, see
+        // SecurityConfig).
+        val staleCsrf =
+            ResponseCookie
+                .from(CSRF_COOKIE_NAME, "")
+                .secure(true)
+                .path("/")
+                .maxAge(0)
+                .build()
+        response.addHeader("Set-Cookie", staleCsrf.toString())
     }
 
     fun clear(response: HttpServletResponse) {
@@ -61,6 +73,7 @@ class SessionCookieService {
 
     companion object {
         const val COOKIE_NAME = "__Host-kliniq_session"
+        private const val CSRF_COOKIE_NAME = "XSRF-TOKEN"
 
         // Mirror the SessionStore TTL — see RedisSessionStore.TTL.
         private val COOKIE_TTL: java.time.Duration = java.time.Duration.ofDays(30)

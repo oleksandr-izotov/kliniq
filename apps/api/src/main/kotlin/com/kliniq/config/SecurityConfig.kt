@@ -12,6 +12,7 @@ import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.access.AccessDeniedHandler
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler
 
@@ -125,9 +126,18 @@ class SecurityConfig {
                 // prime the cookie with a single GET regardless of auth.
                 val requestHandler = CsrfTokenRequestAttributeHandler()
                 requestHandler.setCsrfRequestAttributeName(null)
+                //
+                // Our SessionAuthenticationFilter re-authenticates from the
+                // session cookie on every request, which Spring's default
+                // CsrfAuthenticationStrategy reads as "a login just happened"
+                // and answers by clearing the XSRF cookie on every response.
+                // Parallel GETs then race a freshly issued token and the next
+                // POST goes out without one (403). The token is rotated where
+                // a session really starts instead: SessionCookieService.write.
                 csrf
                     .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                     .csrfTokenRequestHandler(requestHandler)
+                    .sessionAuthenticationStrategy(NullAuthenticatedSessionStrategy())
             }.formLogin { it.disable() }
             .httpBasic { it.disable() }
             .build()
