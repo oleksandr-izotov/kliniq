@@ -1,7 +1,5 @@
--- Demo stand only: the seeder lays bookings out starting tomorrow, which makes
--- the schedule look empty to anyone who opens the demo today. Move the first
--- seeded day onto today so the board has something on it from the first visit.
-UPDATE bookings
-   SET starts_at = starts_at - INTERVAL '1 day',
-       ends_at   = ends_at   - INTERVAL '1 day'
- WHERE starts_at::date = (CURRENT_DATE + 1);
+-- Intentionally a no-op. The seeder now lays bookings out from 7 days back to
+-- 13 days ahead, including today, so there is nothing to shift. Shifting
+-- tomorrow's rows onto today would also collide with today's bookings on the
+-- room exclusion constraint. reset-demo.sh still requires and runs this file.
+SELECT 1;

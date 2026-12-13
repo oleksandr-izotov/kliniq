@@ -106,6 +106,8 @@ services:
       NODE_ENV: production
       PORT: 3000
       BACKEND_URL: http://api:8080
+      # Shows the demo credentials hint on /login. Public demo only.
+      PUBLIC_DEMO: "true"
     # Only nginx talks to this; the port is not reachable from the internet.
     ports:
       - "127.0.0.1:3100:3000"

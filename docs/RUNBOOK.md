@@ -67,11 +67,13 @@ in `compose.izotov.yaml` must match the address bar exactly. Change the domain
 and every passkey ceremony fails with an opaque browser error, while password
 login keeps working — which makes it an easy fault to misdiagnose.
 
-**Demo data.** `APP_DEMO_SEED=true` seeds 3 operating rooms, 4 surgeons and ~10
-bookings on first start, then does nothing on later starts. The seeder lays
-bookings out from the day after seeding, so a freshly seeded demo shows an empty
-board on day one; `scripts/shift-demo-day.sql` moves the first seeded day onto
-today.
+**Demo data.** `APP_DEMO_SEED=true` seeds 4 operating rooms, 7 surgeons and
+~375 bookings (7 days back to 13 days ahead, today included) on first start,
+then does nothing on later starts. Statuses are computed at seed time relative
+to now (past cases completed, the running one in progress, two cancelled), and
+`DemoClockAdvancer` moves them along every minute while the demo runs.
+`scripts/shift-demo-day.sql` is a no-op kept because `reset-demo.sh` runs it.
+`PUBLIC_DEMO=true` on the web container shows the one-click demo sign-in.
 
 **Nightly demo reset.** The demo publishes its own credentials, so any visitor
 can sign in as a manager and cancel every booking on the board — and the seeder,

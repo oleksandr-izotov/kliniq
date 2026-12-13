@@ -1,5 +1,8 @@
 <script lang="ts">
 	import Fingerprint from '@lucide/svelte/icons/fingerprint';
+	import Play from '@lucide/svelte/icons/play';
+	import { dev } from '$app/environment';
+	import { env as publicEnv } from '$env/dynamic/public';
 	import { onMount } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -17,6 +20,31 @@
 	let passkeySubmitting = $state(false);
 	let canUsePasskeys = $state(false);
 	let formError = $state<string | null>(null);
+	let demoSubmitting = $state(false);
+
+	// One-click entry for the public demo (PUBLIC_DEMO=true) and local dev.
+	// The account is seeded by DemoDataSeeder and its password is published
+	// in the README, so showing it here leaks nothing.
+	const showDemo = dev || publicEnv.PUBLIC_DEMO === 'true';
+	const DEMO_EMAIL = 'drsmith@kliniq-demo.local';
+	const DEMO_PASSWORD = 'DemoSurgeon2026!';
+	const busy = $derived(submitting || passkeySubmitting || demoSubmitting);
+
+	async function onDemo() {
+		formError = null;
+		email = DEMO_EMAIL;
+		password = DEMO_PASSWORD;
+		demoSubmitting = true;
+		try {
+			const user = await authApi.login({ email: DEMO_EMAIL, password: DEMO_PASSWORD });
+			toast.success(`Welcome to the demo, ${user.displayName}`);
+			await afterSignIn();
+		} catch (e) {
+			formError = handleApiError(e);
+		} finally {
+			demoSubmitting = false;
+		}
+	}
 
 	onMount(() => {
 		canUsePasskeys = passkeysSupported();
@@ -114,7 +142,7 @@
 					autocomplete="email webauthn"
 					bind:value={email}
 					required
-					disabled={submitting || passkeySubmitting}
+					disabled={busy}
 					placeholder="you@clinic.example"
 				/>
 			</div>
@@ -130,7 +158,7 @@
 					autocomplete="current-password"
 					bind:value={password}
 					required
-					disabled={submitting || passkeySubmitting}
+					disabled={busy}
 					minlength={12}
 				/>
 			</div>
@@ -144,7 +172,7 @@
 				</p>
 			{/if}
 
-			<Button type="submit" class="cta-gradient w-full" disabled={submitting || passkeySubmitting}>
+			<Button type="submit" class="cta-gradient w-full" disabled={busy}>
 				{submitting ? 'Signing in…' : 'Sign in'}
 			</Button>
 
@@ -158,17 +186,63 @@
 					</div>
 				</div>
 
-				<Button
-					type="button"
-					variant="outline"
-					class="w-full"
-					onclick={onPasskey}
-					disabled={submitting || passkeySubmitting}
-				>
+				<Button type="button" variant="outline" class="w-full" onclick={onPasskey} disabled={busy}>
 					<Fingerprint />
 					{passkeySubmitting ? 'Waiting for prompt…' : 'Sign in with a passkey'}
 				</Button>
 			{/if}
 		</form>
+
+		{#if showDemo}
+			<aside class="demo" aria-labelledby="demo-heading" data-testid="demo-access">
+				<div class="demo-text">
+					<p id="demo-heading" class="demo-label">Public demo</p>
+					<p class="demo-lead">
+						No sign-up needed. Explore a live board with four theatres and fictional cases.
+					</p>
+				</div>
+				<Button type="button" class="w-full" onclick={onDemo} disabled={busy}>
+					<Play />
+					{demoSubmitting ? 'Opening the demo…' : 'Try the demo'}
+				</Button>
+				<p class="demo-creds">
+					Manager · <span>{DEMO_EMAIL}</span> · <span>{DEMO_PASSWORD}</span>
+				</p>
+			</aside>
+		{/if}
 	</Card.Content>
 </Card.Root>
+
+<style>
+	.demo {
+		margin-top: 28px;
+		padding: 18px;
+		display: grid;
+		gap: 14px;
+		border: 1px dashed color-mix(in oklab, var(--primary) 45%, var(--border));
+		border-radius: 16px;
+		background: color-mix(in oklab, var(--primary) 7%, transparent);
+	}
+	.demo-label {
+		font: 500 0.72rem var(--font-mono);
+		letter-spacing: 0.14em;
+		text-transform: uppercase;
+		color: var(--primary);
+	}
+	.demo-lead {
+		margin-top: 4px;
+		font-size: 0.9rem;
+		line-height: 1.45;
+		color: var(--muted-foreground);
+	}
+	.demo-creds {
+		font: 0.74rem var(--font-mono);
+		color: var(--muted-foreground);
+		text-align: center;
+		overflow-wrap: anywhere;
+	}
+	.demo-creds span {
+		color: var(--foreground);
+		user-select: all;
+	}
+</style>
