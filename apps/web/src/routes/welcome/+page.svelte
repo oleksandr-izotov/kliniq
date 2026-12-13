@@ -1,1505 +1,474 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import ModeToggle from '$lib/components/ModeToggle.svelte';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
-	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
-	import PlayIcon from '@lucide/svelte/icons/play';
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import CrossIcon from '@lucide/svelte/icons/cross';
-	import ActivityIcon from '@lucide/svelte/icons/activity';
-	import StethoscopeIcon from '@lucide/svelte/icons/stethoscope';
-	import HeartPulseIcon from '@lucide/svelte/icons/heart-pulse';
-	import PlusCircleIcon from '@lucide/svelte/icons/plus-circle';
-	import CalendarRangeIcon from '@lucide/svelte/icons/calendar-range';
-	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
-	import RadioIcon from '@lucide/svelte/icons/radio';
-	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
-	import DoorOpenIcon from '@lucide/svelte/icons/door-open';
-	import MoonIcon from '@lucide/svelte/icons/moon';
-	import MousePointerClickIcon from '@lucide/svelte/icons/mouse-pointer-click';
-	import MoveIcon from '@lucide/svelte/icons/move';
-	import CircleDotIcon from '@lucide/svelte/icons/circle-dot';
-	import UsersIcon from '@lucide/svelte/icons/users';
-	import BellIcon from '@lucide/svelte/icons/bell';
-	import ClockIcon from '@lucide/svelte/icons/clock';
-	import FingerprintIcon from '@lucide/svelte/icons/fingerprint';
-	import ServerIcon from '@lucide/svelte/icons/server';
-	import LockIcon from '@lucide/svelte/icons/lock';
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-
-	// ---- Nav shadow on scroll -------------------------------------------
-	let scrolled = $state(false);
-	onMount(() => {
-		const onScroll = () => (scrolled = window.scrollY > 8);
-		window.addEventListener('scroll', onScroll, { passive: true });
-		onScroll();
-		return () => window.removeEventListener('scroll', onScroll);
-	});
-
-	// ---- Reveal-on-scroll action (with 1.4s safety net) -----------------
-	function reveal(node: HTMLElement) {
-		const io = new IntersectionObserver(
-			(entries) => {
-				for (const e of entries) {
-					if (e.isIntersecting) {
-						e.target.classList.add('in');
-						io.unobserve(e.target);
-					}
-				}
-			},
-			{ threshold: 0.12 }
-		);
-		io.observe(node);
-		const t = setTimeout(() => node.classList.add('in'), 1400);
-		return {
-			destroy() {
-				io.disconnect();
-				clearTimeout(t);
-			}
-		};
-	}
-
-	// ---- Mini schedule mock (built declaratively) -----------------------
-	const S = 8 * 60;
-	const E = 17 * 60;
-	const PPM = 0.34;
-	const NOW = 11 * 60 + 30;
-	const H = (E - S) * PPM;
-	const pad = (n: number) => String(n).padStart(2, '0');
-	const fm = (m: number) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
-
-	const msRooms = [
-		{ c: 'OR-1', n: 'Saal 1' },
-		{ c: 'OR-2', n: 'Saal 2' },
-		{ c: 'OR-3', n: 'Saal 3' }
-	];
-	const msTicks = (() => {
-		const out: { top: number; label: string }[] = [];
-		for (let m = S; m <= E; m += 120) out.push({ top: (m - S) * PPM, label: fm(m) });
-		return out;
-	})();
-	const msLines = (() => {
-		const out: number[] = [];
-		for (let m = S; m <= E; m += 60) out.push((m - S) * PPM);
-		return out;
-	})();
-	type MB = { s: number; e: number; o: string; c: string };
-	const rawBookings: MB[][] = [
+	import { copy } from './copy';
+	import { overlapMinutes, roomArt } from '$lib/util/visual';
+	import Scene from './Scene.svelte';
+	import Brand from '$lib/components/Brand.svelte';
+	import AudioLines from '@lucide/svelte/icons/audio-lines';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import Play from '@lucide/svelte/icons/play';
+	import Calendar from '@lucide/svelte/icons/calendar-days';
+	import Mouse from '@lucide/svelte/icons/mouse';
+	import Scan from '@lucide/svelte/icons/scan';
+	import Power from '@lucide/svelte/icons/power';
+	import Plus from '@lucide/svelte/icons/plus';
+	import Minus from '@lucide/svelte/icons/minus';
+	import Check from '@lucide/svelte/icons/check';
+	import Warning from '@lucide/svelte/icons/circle-alert';
+	import Reset from '@lucide/svelte/icons/rotate-ccw';
+	import './welcome.css';
+	let locale = $state<keyof typeof copy | undefined>();
+	const lang = $derived(
+		locale ??
+			(page.url.searchParams.get('lang') === 'ru'
+				? 'ru'
+				: page.url.searchParams.get('lang') === 'en'
+					? 'en'
+					: 'de')
+	);
+	const t = $derived(copy[lang]);
+	let intro: HTMLElement, lab: HTMLElement, day: HTMLElement;
+	let progress = $state(0),
+		level = $state(87),
+		scan = $state(false),
+		sound = $state(false),
+		room = $state(0),
+		time = $state(555),
+		saved = $state(false),
+		angle = $state(0);
+	let last = 87,
+		dragX = 0,
+		startAngle = 0,
+		dragID = -1,
+		moved = false,
+		travel = 0,
+		ctx: AudioContext | undefined;
+	const rows = [
 		[
-			{ s: 510, e: 600, o: 'Bypass', c: 'ms-c' },
-			{ s: 630, e: 720, o: 'Klappe', c: 'ms-a' },
-			{ s: 840, e: 960, o: 'Kraniotomie', c: 'ms-s' }
+			[510, 600],
+			[735, 840],
+			[900, 990]
 		],
 		[
-			{ s: 540, e: 630, o: 'Arthroskopie', c: 'ms-s' },
-			{ s: 690, e: 780, o: 'Hernie', c: 'ms-s' }
+			[480, 570],
+			[600, 705],
+			[810, 930]
 		],
 		[
-			{ s: 510, e: 570, o: 'Konsil', c: 'ms-c' },
-			{ s: 600, e: 690, o: 'Katarakt', c: 'ms-s' },
-			{ s: 870, e: 960, o: 'Endoskopie', c: 'ms-s' }
+			[480, 540],
+			[660, 780],
+			[870, 960]
 		]
 	];
-	const msCols = rawBookings.map((list, i) => ({
-		nowTop: i === 1 ? (NOW - S) * PPM : null,
-		bookings: list.map((b) => ({
-			top: (b.s - S) * PPM,
-			height: (b.e - b.s) * PPM - 3,
-			cls: b.c,
-			time: fm(b.s),
-			op: b.o
-		}))
-	}));
-
-	const features = [
-		{
-			icon: CalendarRangeIcon,
-			title: 'Tages- & Wochenplan',
-			copy: 'Jeder Operationssaal auf einen Blick. Per Klick einen freien Slot buchen, per Drag & Drop verschieben — die Stunden-Raster halten alles im Blick.'
-		},
-		{
-			icon: ShieldCheckIcon,
-			title: 'Keine Doppelbuchungen',
-			copy: 'Überschneidungen im selben Saal werden direkt auf Datenbankebene abgelehnt. Garantiert konfliktfrei — nicht erst durch nachträgliche Prüfung.'
-		},
-		{
-			icon: RadioIcon,
-			title: 'Echtzeit-Synchronisation',
-			copy: 'Jede Buchung, Verschiebung oder Stornierung erscheint sofort auf allen Geräten und in allen geöffneten Tabs. Kein Aktualisieren nötig.'
-		},
-		{
-			icon: ScrollTextIcon,
-			title: 'Lückenloses Audit-Log',
-			copy: 'Wer hat was wann geändert? Jede Aktion wird nachvollziehbar protokolliert — von der Buchung bis zur Wartungsmeldung.'
-		},
-		{
-			icon: DoorOpenIcon,
-			title: 'OP-Säle verwalten',
-			copy: 'Säle anlegen, umbenennen, für Wartung sperren oder archivieren. Rollen für Admin, Manager und Chirurg:innen inklusive.'
-		},
-		{
-			icon: MoonIcon,
-			title: 'Hell & Dunkel',
-			copy: 'Ein durchdachtes helles und dunkles Design für lange Schichten — schonend für die Augen, jederzeit umschaltbar.'
+	const names = ['Dr. Lena Fischer', 'Dr. Anna Weber', 'Dr. Raj Patel'];
+	const clock = (n: number) =>
+		String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+	const conflicts = (m: number, r: number) =>
+		rows[r].reduce((sum, [a, b]) => sum + overlapMinutes(a, b, m, m + 75), 0);
+	const overlap = $derived(conflicts(time, room));
+	const status = $derived(saved ? t.done : overlap ? overlap + ' ' + t.overlap : t.available);
+	const options = Array.from({ length: 12 }, (_, i) => 480 + i * 15);
+	function tone(freq: number, length = 0.22, offset = 0, volume = 0.047) {
+		if (!ctx || !sound || ctx.state !== 'running') return;
+		const at = ctx.currentTime + offset,
+			o = ctx.createOscillator(),
+			v = ctx.createGain();
+		o.type = 'sine';
+		o.frequency.value = freq;
+		v.gain.setValueAtTime(0, at);
+		v.gain.linearRampToValueAtTime(volume, at + 0.013);
+		v.gain.exponentialRampToValueAtTime(0.0001, at + length);
+		o.connect(v);
+		v.connect(ctx.destination);
+		o.start(at);
+		o.stop(at + length + 0.03);
+	}
+	async function toggleSound() {
+		if (sound) {
+			sound = false;
+			return;
 		}
-	];
-
-	const security = [
-		{
-			icon: FingerprintIcon,
-			title: 'Passkey-Anmeldung',
-			copy: 'Anmeldung per Face ID, Touch ID oder Sicherheitsschlüssel — ganz ohne Passwort und phishing-resistent.'
-		},
-		{
-			icon: ServerIcon,
-			title: 'In der EU gehostet',
-			copy: 'Server und Daten verbleiben in der Europäischen Union. Schriften werden selbst gehostet — kein Tracking durch Dritte.'
-		},
-		{
-			icon: ScrollTextIcon,
-			title: 'Vollständiges Audit-Log',
-			copy: 'Jede Aktion ist protokolliert und nachvollziehbar — für interne Revisionen und Compliance.'
-		},
-		{
-			icon: LockIcon,
-			title: 'Verschlüsselt',
-			copy: 'Übertragung und Speicherung durchgehend verschlüsselt. Zugriff streng über Rollen geregelt.'
+		try {
+			ctx ??= new AudioContext();
+			await ctx.resume();
+			sound = true;
+			tone(330, 0.43);
+			tone(494, 0.7, 0.095);
+		} catch {
+			sound = false;
 		}
-	];
-
-	const faqs = [
-		{
-			q: 'Wie verhindert Kliniq Doppelbuchungen?',
-			a: 'Überschneidungen im selben Operationssaal werden direkt auf Datenbankebene abgelehnt — nicht erst durch eine nachträgliche Prüfung. Eine konfliktbehaftete Buchung kommt gar nicht erst zustande.',
-			open: true
-		},
-		{
-			q: 'Wo werden unsere Daten gespeichert?',
-			a: 'Ausschließlich auf Servern innerhalb der Europäischen Union. Kliniq ist DSGVO-konform, Schriften werden selbst gehostet und es findet kein Tracking durch Dritte statt.',
-			open: false
-		},
-		{
-			q: 'Brauchen wir eine Installation oder spezielle Hardware?',
-			a: 'Nein. Kliniq läuft im Browser — auf Desktop, Tablet und am Wandbildschirm. In der Regel sind Sie in unter fünf Minuten startklar.',
-			open: false
-		},
-		{
-			q: 'Können verschiedene Rollen unterschiedliche Rechte haben?',
-			a: 'Ja. Admins und Manager verwalten Säle und Einstellungen, Chirurg:innen buchen und sehen den Plan. Jede Änderung landet nachvollziehbar im Audit-Log.',
-			open: false
-		},
-		{
-			q: 'Wie funktioniert die Echtzeit-Synchronisation?',
-			a: 'Jede Buchung, Verschiebung oder Stornierung wird sofort an alle geöffneten Geräte und Tabs übertragen — ganz ohne manuelles Aktualisieren.',
-			open: false
-		},
-		{
-			q: 'Was kostet Kliniq nach der Testphase?',
-			a: 'Die Testphase läuft 30 Tage kostenlos und ohne Kreditkarte. Danach rechnen wir transparent pro Operationssaal ab — sprechen Sie uns für ein Angebot an.',
-			open: false
+	}
+	function stop() {
+		cancelAnimationFrame(travel);
+	}
+	function go(el: HTMLElement) {
+		stop();
+		const top = scrollY,
+			dy = el.getBoundingClientRect().top;
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches || Math.abs(dy) < 8) {
+			el.scrollIntoView();
+			el.focus({ preventScroll: true });
+			return;
 		}
-	];
+		const start = performance.now(),
+			duration = el === lab && progress < 0.7 ? 1330 : 740;
+		const step = (ms: number) => {
+			const n = Math.max(0, Math.min(1, (ms - start) / duration));
+			window.scrollTo({ top: top + dy * n * n * (3 - 2 * n), behavior: 'instant' });
+			if (n < 1) travel = requestAnimationFrame(step);
+			else el.focus({ preventScroll: true });
+		};
+		travel = requestAnimationFrame(step);
+	}
+	function enter() {
+		tone(196, 0.71);
+		tone(294, 0.51, 0.11);
+		tone(392, 0.61, 0.29);
+		go(lab);
+	}
+	function pick(i: number) {
+		if (saved) return;
+		room = i;
+		tone(300 + room * 50);
+	}
+	function adjust(m: number) {
+		time = Math.max(480, Math.min(645, m));
+		tone(overlap ? 170 : 335, 0.16, 0, 0.027);
+	}
+	function act() {
+		if (saved) {
+			go(day);
+			return;
+		}
+		if (overlap) {
+			const found = options
+				.filter((m) => !conflicts(m, room))
+				.sort((a, b) => Math.abs(a - time) - Math.abs(b - time))[0];
+			if (found !== undefined) adjust(found);
+			else {
+				for (let i = 0; i < rows.length; i++) {
+					const m = options.find((m) => !conflicts(m, i));
+					if (m !== undefined) {
+						pick(i);
+						adjust(m);
+						break;
+					}
+				}
+			}
+			return;
+		}
+		saved = true;
+		tone(329, 0.5);
+		tone(494, 0.48, 0.12);
+		tone(659, 0.74, 0.24);
+		go(day);
+	}
+	function reset() {
+		saved = false;
+		room = 0;
+		time = 555;
+		go(lab);
+	}
+	function power() {
+		if (level) {
+			last = level;
+			level = 0;
+		} else level = last;
+		tone(level ? 460 : 160);
+	}
+	function grip(e: PointerEvent & { currentTarget: HTMLButtonElement }) {
+		if (e.button !== 0) return;
+		dragID = e.pointerId;
+		dragX = e.clientX;
+		startAngle = angle;
+		moved = false;
+		e.currentTarget.setPointerCapture(e.pointerId);
+	}
+	function steer(e: PointerEvent) {
+		if (e.pointerId === dragID && Math.abs(e.clientX - dragX) > 4) {
+			moved = true;
+			angle = Math.max(-16, Math.min(17, startAngle + (dragX - e.clientX) / 7));
+		}
+	}
+	onMount(() => {
+		let requested = 0;
+		function measure() {
+			requested = 0;
+			const height = intro.offsetHeight;
+			progress = Math.max(0, Math.min(1, -intro.getBoundingClientRect().top / height));
+		}
+		function listen() {
+			if (!requested) requested = requestAnimationFrame(measure);
+		}
+		window.addEventListener('scroll', listen, { passive: true });
+		const observer = new ResizeObserver(listen);
+		observer.observe(intro);
+		measure();
+		return () => {
+			stop();
+			cancelAnimationFrame(requested);
+			observer.disconnect();
+			window.removeEventListener('scroll', listen);
+			void ctx?.close();
+		};
+	});
 </script>
 
 <svelte:head>
-	<title>Kliniq — OP-Planung für moderne Kliniken</title>
-	<meta
-		name="description"
-		content="Kliniq bündelt Operationssäle, Chirurg:innen und Buchungen in einem geteilten Echtzeit-Plan. Konfliktfrei, nachvollziehbar, DSGVO-konform."
+	<title>Kliniq · {t.label}</title>
+	<meta name="theme-color" content="#071516" />
+	<link rel="preload" href="/kliniq/light-1.webp" as="image" />
+	<link
+		rel="preload"
+		href="/kliniq/Editorial.woff"
+		as="font"
+		type="font/woff"
+		crossorigin="anonymous"
 	/>
 </svelte:head>
-
-<div class="landing" id="top">
-	<!-- NAV -->
-	<header class="nav" class:scrolled>
-		<div class="wrap nav-in">
-			<a class="brand" href="#top">
-				<img src="/brand/kliniq-icon.svg" alt="" class="mark" />
-				<b>Kliniq</b>
-			</a>
-			<nav class="nav-links">
-				<a href="#funktionen">Funktionen</a>
-				<a href="#ablauf">So funktioniert's</a>
-				<a href="#sicherheit">Sicherheit</a>
-				<a href="#faq">FAQ</a>
-				<a href="#kontakt">Kontakt</a>
-			</nav>
-			<div class="nav-cta">
-				<ModeToggle />
-				<a class="btn btn-ghost btn-sm" href="/login">Anmelden</a>
-				<a class="btn btn-pri btn-sm" href="/register">Kostenlos testen</a>
-			</div>
-		</div>
-	</header>
-
-	<main>
-		<!-- HERO -->
-		<section class="hero">
-			<div class="wrap hero-grid">
-				<div class="hero-text rv" use:reveal>
-					<span class="eyebrow"><SparklesIcon /> Neu: Passkey-Anmeldung & Dunkelmodus</span>
-					<h1>Ein OP-Plan, der sich <span class="g">nie überbucht.</span></h1>
-					<p class="lead">
-						Kliniq bündelt Operationssäle, Chirurg:innen und Buchungen in einem einzigen, geteilten
-						Plan — in Echtzeit. Doppelbuchungen werden direkt in der Datenbank verhindert, jede
-						Änderung erscheint sofort in jedem Browser-Tab.
-					</p>
-					<div class="hero-cta">
-						<a class="btn btn-pri btn-lg" href="/register">Kostenlos testen <ArrowRightIcon /></a>
-						<a class="btn btn-ghost btn-lg" href="#ablauf"><PlayIcon /> Demo ansehen</a>
-					</div>
-					<div class="hero-note">
-						<CheckIcon /> 30 Tage kostenlos · keine Kreditkarte · in 5 Minuten startklar
-					</div>
+<svelte:window onwheel={stop} ontouchstart={stop} onkeydown={stop} />
+<main {lang} class="launch" id="top">
+	<div class="show">
+		<Scene {room} {level} {progress} {angle} {scan} conflict={!!overlap} />
+		<section style:--hud={Math.max(0, 1 - progress * 5)} class="intro" bind:this={intro}>
+			<header>
+				<Brand href="#top" />
+				<nav>
+					<button onclick={enter}>{t.sim}</button><button onclick={() => go(day)}>{t.board}</button
+					><a href="#about">{t.aboutProject}</a>
+				</nav>
+				<div class="utility">
+					<button
+						class="audio"
+						aria-label={t.sound}
+						title={t.sound}
+						aria-pressed={sound}
+						onclick={toggleSound}
+					>
+						{#each [6, 14, 21, 10, 16, 6] as height, i (i)}<i
+								style:height={height + 'px'}
+								style:animation-delay={i * -0.21 + 's'}
+							></i>{/each}
+					</button>
+					<label class="locale"
+						>{lang.toUpperCase()}<ChevronDown size={14} />
+						<select
+							aria-label={t.language}
+							value={lang}
+							onchange={(e) => (locale = e.currentTarget.value as keyof typeof copy)}
+						>
+							<option value="de">Deutsch</option><option value="en">English</option><option
+								value="ru">Русский</option
+							>
+						</select>
+					</label>
+					<a class="sign" href="/login">{t.sign}</a>
 				</div>
-
-				<div class="hero-visual rv" use:reveal>
-					<div class="hero-bg" aria-hidden="true"></div>
-					<div class="mock">
-						<div class="mock-bar">
-							<span class="dot" style="background:#f87171"></span>
-							<span class="dot" style="background:#fbbf24"></span>
-							<span class="dot" style="background:#34d399"></span>
-							<span class="mb-title">kliniq.app/schedule · Mo, 12. Mai</span>
-						</div>
-						<div class="msched">
-							<div class="ms-axh"></div>
-							{#each msRooms as r (r.c)}
-								<div class="ms-colh">
-									<div class="c">{r.c}</div>
-									<div class="n">{r.n}</div>
-								</div>
-							{/each}
-							<div class="ms-axis" style:height="{H}px">
-								{#each msTicks as t (t.label)}
-									<span class="tk" style:top="{t.top}px">{t.label}</span>
-								{/each}
-							</div>
-							{#each msCols as col, i (i)}
-								<div class="ms-col" style:height="{H}px">
-									{#each msLines as top (top)}
-										<div class="ms-line" style:top="{top}px"></div>
-									{/each}
-									{#if col.nowTop !== null}
-										<div class="ms-now" style:top="{col.nowTop}px"></div>
-									{/if}
-									{#each col.bookings as b (b.top)}
-										<div class="ms-bk {b.cls}" style:top="{b.top}px" style:height="{b.height}px">
-											<div class="t">{b.time}</div>
-											<div class="o">{b.op}</div>
-										</div>
-									{/each}
-								</div>
-							{/each}
-						</div>
-					</div>
+			</header>
+			<div class="identity">
+				<div class="eyebrow">
+					<svg
+						viewBox="0 0 42 23"
+						width="43"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.7"
+						stroke-linejoin="round"
+						aria-hidden="true"><path d="M0 12h10l4-7 6 16L26 1l4 11h12" /></svg
+					>{t.label}
+				</div>
+				<h1>{t.one}<em>{t.two}</em></h1>
+				<p>{t.lead}</p>
+				<div class="actions">
+					<button class="action" onclick={enter}
+						><Play size={16} fill="currentColor" />{t.enter}</button
+					>
+					<a href="/schedule"><Calendar size={18} />{t.schedule}</a>
 				</div>
 			</div>
-		</section>
-
-		<!-- TRUST -->
-		<section class="trust">
-			<div class="wrap">
-				<p>Vertraut von Kliniken und Tageschirurgie-Zentren im DACH-Raum</p>
-				<div class="trust-row">
-					<span><CrossIcon /> Riverside Klinik</span>
-					<span><ActivityIcon /> NordMed</span>
-					<span><StethoscopeIcon /> Praxis Hoffmann</span>
-					<span><HeartPulseIcon /> Vitalis Zentrum</span>
-					<span><PlusCircleIcon /> OrthoCare</span>
-				</div>
-			</div>
-		</section>
-
-		<!-- FEATURES -->
-		<section class="sec" id="funktionen">
-			<div class="wrap">
-				<div class="sec-head rv" use:reveal>
-					<span class="sec-tag">Funktionen</span>
-					<h2>Alles für den OP-Tag — an einem Ort.</h2>
-					<p>
-						Vom ersten Klick bis zur lückenlosen Dokumentation. Kliniq ist für Klinikpersonal
-						gemacht, das den ganzen Tag damit arbeitet — Klarheit vor Verspieltheit.
-					</p>
-				</div>
-				<div class="feat-grid">
-					{#each features as f (f.title)}
-						{@const Icon = f.icon}
-						<div class="feat rv" use:reveal>
-							<div class="feat-ic"><Icon /></div>
-							<h3>{f.title}</h3>
-							<p>{f.copy}</p>
-						</div>
-					{/each}
-				</div>
-			</div>
-		</section>
-
-		<!-- HOW IT WORKS / SPLIT 1 -->
-		<section class="sec" id="ablauf" style="padding-top:0">
-			<div class="wrap split">
-				<div class="split-text rv" use:reveal>
-					<span class="sec-tag">So funktioniert's</span>
-					<h2 style="margin-top:12px">Buchen in Sekunden — verschieben per Ziehen.</h2>
-					<p>
-						Der Plan zeigt jeden Operationssaal als eigene Spalte. Ein Klick auf einen freien Slot
-						öffnet die Buchung, ein Ziehen verschiebt sie auf eine andere Zeit oder in einen anderen
-						Saal.
-					</p>
-					<ul class="split-list">
-						<li>
-							<span class="ck"><MousePointerClickIcon /></span>
-							<div>
-								<b>Klicken & buchen.</b> Saal, Chirurg:in, Eingriff und Patient:innen-Referenz in einem
-								schlanken Dialog.
-							</div>
-						</li>
-						<li>
-							<span class="ck"><MoveIcon /></span>
-							<div>
-								<b>Ziehen & verschieben.</b> Buchungen am Raster ausrichten — Überschneidungen werden
-								sofort verhindert.
-							</div>
-						</li>
-						<li>
-							<span class="ck"><CircleDotIcon /></span>
-							<div>
-								<b>Status verfolgen.</b> Geplant, läuft, abgeschlossen oder storniert — farblich klar
-								unterschieden.
-							</div>
-						</li>
-					</ul>
-				</div>
-				<div class="split-visual rv" use:reveal>
-					<img
-						class="split-photo"
-						src="/landing/photo-booking.webp"
-						alt="Pflegekraft plant am Touchscreen"
+			<button
+				class="grip"
+				aria-pressed={level > 0}
+				aria-label={t.light}
+				onpointerdown={grip}
+				onpointermove={steer}
+				onlostpointercapture={() => (dragID = -1)}
+				onclick={(e) => {
+					if (!e.detail || !moved) power();
+				}}
+				onkeydown={(e) => {
+					if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+						e.preventDefault();
+						angle = Math.max(-16, Math.min(17, angle + (e.key === 'ArrowLeft' ? 2 : -2)));
+					}
+				}}
+			></button>
+			<div class="deck">
+				<button class="scroll" onclick={enter} aria-label={t.scroll}
+					><Mouse size={19} /><span>{t.scroll}</span></button
+				>
+				<svg class="trace" viewBox="0 0 600 50" preserveAspectRatio="none" aria-hidden="true">
+					<path
+						id="rhythm"
+						d="M0 26H156q6-10 12 0h19l4 5 5-30 6 46 6-21h17q9-15 18 0H415q6-9 12 0h19l4 5 5-30 6 46 6-21h17q9-15 18 0H600"
 					/>
+					<use href="#rhythm" style:opacity={0.3 + level / 150} />
+				</svg>
+				<div class="dimmer">
+					<button
+						title={t.points}
+						aria-label={t.points}
+						class="scanner"
+						aria-pressed={scan}
+						onclick={() => {
+							scan = !scan;
+							tone(scan ? 590 : 280);
+						}}><Scan size={21} /></button
+					>
+					<button title={t.lamp} aria-label={t.lamp} aria-pressed={level > 0} onclick={power}
+						><Power size={18} /></button
+					>
+					<div class="power" style:--lit={level + '%'}>
+						<div></div>
+						<input aria-label={t.dim} type="range" min="0" max="100" step="1" bind:value={level} />
+					</div>
+					<output>{level}%</output>
 				</div>
 			</div>
 		</section>
-
-		<!-- SPLIT 2 (reversed) -->
-		<section class="sec" style="padding-top:0">
-			<div class="wrap split rev">
-				<div class="split-visual rv" use:reveal>
-					<img
-						class="split-photo"
-						src="/landing/photo-team.webp"
-						alt="OP-Team koordiniert den Tag am Tablet"
-					/>
+		<section
+			style:--hud={Math.max(0, progress * 5 - 4)}
+			class="lab"
+			id="check"
+			bind:this={lab}
+			tabindex="-1"
+		>
+			<div class="prompt">
+				<div class="eyebrow"><AudioLines size={21} />{t.sim}</div>
+				<h2>{saved ? t.done : t.task}</h2>
+				<p>{saved ? t.specialties[room] + ' · ' + names[room] : t.ask}</p>
+				<div class="rooms" role="group" aria-label={t.change}>
+					{#each t.specialties as spec, i (i)}
+						<button
+							disabled={saved && i !== room}
+							aria-pressed={room === i}
+							onclick={() => pick(i)}
+							title={spec}>{t.room} {i + 1}</button
+						>
+					{/each}
 				</div>
-				<div class="split-text rv" use:reveal>
-					<span class="sec-tag">Für das ganze Team</span>
-					<h2 style="margin-top:12px">Ein gemeinsamer Plan, immer auf dem aktuellen Stand.</h2>
-					<p>
-						Schluss mit Tabellen, Zetteln und Telefonaten. Alle sehen denselben Plan in Echtzeit —
-						egal ob am Empfang, im Vorbereitungsraum oder im Büro der OP-Leitung.
-					</p>
-					<ul class="split-list">
-						<li>
-							<span class="ck"><UsersIcon /></span>
-							<div>
-								<b>Rollen & Rechte.</b> Nur Manager und Admins ändern Säle und Einstellungen.
-							</div>
-						</li>
-						<li>
-							<span class="ck"><BellIcon /></span>
-							<div>
-								<b>Immer informiert.</b> Änderungen erscheinen sofort — ohne Nachfragen, ohne Verwechslungen.
-							</div>
-						</li>
-						<li>
-							<span class="ck"><ClockIcon /></span>
-							<div>
-								<b>Zeitzonen-sicher.</b> Arbeitszeiten, Zeitzone und Standard-Dauer pro Klinik konfigurierbar.
-							</div>
-						</li>
-					</ul>
+				<div class="slot"><time>{clock(time)}</time><span>– {clock(time + 75)}</span></div>
+				<div class="result" class:issue={!!overlap} aria-live="polite">
+					{#if overlap}<Warning size={19} />{:else}<Check size={19} />{/if}{status}
 				</div>
 			</div>
-		</section>
-
-		<!-- SECURITY BAND -->
-		<section class="band sec" id="sicherheit">
-			<div class="wrap">
-				<div class="sec-head rv" use:reveal>
-					<span class="sec-tag">Sicherheit & Datenschutz</span>
-					<h2>Für sensible Daten gebaut.</h2>
-					<p>
-						Gesundheitsdaten verdienen den höchsten Schutz. Kliniq wird in der EU gehostet und
-						erfüllt die Anforderungen der DSGVO.
-					</p>
+			<div class="roomtag"><span>{t.room} 0{room + 1}</span> {t.specialties[room]}</div>
+			<div class="control">
+				<div class="line">
+					<span>{t.start}</span>
+					{#if saved}<button onclick={reset}><Reset size={16} />{t.reset}</button>{:else}<span
+							class="key"><i></i>{t.booked}</span
+						>{/if}
 				</div>
-				<div class="band-grid">
-					{#each security as s (s.title)}
-						{@const Icon = s.icon}
-						<div class="bcard rv" use:reveal>
-							<div class="bcard-ic"><Icon /></div>
-							<h3>{s.title}</h3>
-							<p>{s.copy}</p>
+				<div class="ruler">
+					<button
+						disabled={time === 480 || saved}
+						aria-label="−15 min"
+						onclick={() => adjust(time - 15)}><Minus size={19} /></button
+					>
+					<div class="hours">
+						<div class="lane">
+							{#each rows[room] as [a, b] (a)}
+								{#if a < 720}<i
+										style:left={(a - 480) / 2.4 + '%'}
+										style:width={(Math.min(b, 720) - a) / 2.4 + '%'}
+									></i>{/if}
+							{/each}
+						</div>
+						<div class="runner" class:issue={!!overlap} style:left={(time - 480) / 2.4 + '%'}>
+							{t.request}
+						</div>
+						<input
+							id="request"
+							type="range"
+							min="480"
+							max="645"
+							step="15"
+							disabled={saved}
+							value={time}
+							aria-label={t.start}
+							aria-valuetext={clock(time)}
+							oninput={(e) => adjust(+e.currentTarget.value)}
+						/>
+						<div class="hourlabel">
+							{#each [8, 9, 10, 11, 12] as h (h)}<span>{clock(h * 60)}</span>{/each}
+						</div>
+					</div>
+					<button
+						disabled={time === 645 || saved}
+						aria-label="+15 min"
+						onclick={() => adjust(time + 15)}><Plus size={19} /></button
+					>
+				</div>
+				<button class="action" onclick={act}
+					>{#if !overlap && !saved}<Plus size={18} />{/if}{saved
+						? t.board
+						: overlap
+							? t.suggest
+							: t.save}</button
+				>
+			</div>
+		</section>
+	</div>
+	<section class="plan" id="rooms" bind:this={day} tabindex="-1">
+		<div class="eyebrow"><Calendar size={18} />{t.dummy}</div>
+		<div class="headline">
+			<h2>{saved ? t.shift : t.board}</h2>
+			{#if saved}<button class="plain" onclick={reset}><Reset size={17} />{t.reset}</button
+				>{:else}<button class="plain" onclick={enter}><Play size={15} />{t.sim}</button>{/if}
+		</div>
+		<div class="agenda">
+			{#each t.specialties as spec, i (i)}
+				<div class="roster" class:booked={saved && room === i}>
+					<div class="portrait">
+						<img src={roomArt(i)} alt="" width="360" height="360" loading="lazy" />
+						<div>
+							<span>{t.room} 0{i + 1}</span>
+							<h3>{spec}</h3>
+							<p>{names[i]}</p>
+						</div>
+					</div>
+					{#each [...rows[i].map( ([a, b], n) => ({ a, b, text: t.events[i * 3 + n] as string, own: false }) ), ...(saved && room === i ? [{ a: time, b: time + 75, text: t.your, own: true }] : [])].sort((a, b) => a.a - b.a) as entry (entry.a + (entry.own ? '+' : ''))}
+						<div class="event" class:own={entry.own}>
+							<time>{clock(entry.a)}–{clock(entry.b)}</time><span>{entry.text}</span
+							>{#if entry.own}<Check size={17} />{/if}
 						</div>
 					{/each}
 				</div>
-			</div>
-		</section>
-
-		<!-- STATS -->
-		<section class="sec">
-			<div class="wrap stats-row rv" use:reveal>
-				<div>
-					<div class="stat-v">0</div>
-					<div class="stat-l">Doppelbuchungen — garantiert</div>
-				</div>
-				<div>
-					<div class="stat-v">&lt;1s</div>
-					<div class="stat-l">bis Änderungen synchron sind</div>
-				</div>
-				<div>
-					<div class="stat-v">100%</div>
-					<div class="stat-l">in der EU gehostet</div>
-				</div>
-				<div>
-					<div class="stat-v">24/7</div>
-					<div class="stat-l">verfügbar, auf jedem Gerät</div>
-				</div>
-			</div>
-		</section>
-
-		<!-- FAQ -->
-		<section class="sec" id="faq" style="padding-top:0">
-			<div class="wrap">
-				<div class="sec-head rv" use:reveal>
-					<span class="sec-tag">FAQ</span>
-					<h2>Häufige Fragen.</h2>
-					<p>Noch etwas offen? Schreiben Sie uns — wir antworten in der Regel am selben Tag.</p>
-				</div>
-				<div class="faq rv" use:reveal>
-					{#each faqs as item (item.q)}
-						<details class="faq-item" open={item.open}>
-							<summary>{item.q}<ChevronDownIcon /></summary>
-							<div class="faq-a">{item.a}</div>
-						</details>
-					{/each}
-				</div>
-			</div>
-		</section>
-
-		<!-- CTA -->
-		<section class="sec" id="kontakt" style="padding-top:0">
-			<div class="wrap">
-				<div class="cta-band rv" use:reveal>
-					<h2>Bereit für einen entspannteren OP-Tag?</h2>
-					<p>
-						Testen Sie Kliniq 30 Tage kostenlos. Keine Kreditkarte, kein Risiko — in fünf Minuten
-						eingerichtet.
-					</p>
-					<div class="row">
-						<a class="btn btn-light btn-lg" href="/register">Kostenlos testen <ArrowRightIcon /></a>
-						<a class="btn btn-outline btn-lg" href="/login">Demo vereinbaren</a>
-					</div>
-				</div>
-			</div>
-		</section>
-	</main>
-
-	<!-- FOOTER -->
-	<footer class="foot">
-		<div class="wrap">
-			<div class="foot-grid">
-				<div class="foot-brand">
-					<a class="brand" href="#top">
-						<img src="/brand/kliniq-icon.svg" alt="" class="mark" />
-						<b>Kliniq</b>
-					</a>
-					<p>
-						OP-Planung für moderne Kliniken. Bündelt Säle, Chirurg:innen und Buchungen in einem
-						geteilten Echtzeit-Plan.
-					</p>
-				</div>
-				<div class="foot-col">
-					<h4>Produkt</h4>
-					<a href="#funktionen">Funktionen</a>
-					<a href="#sicherheit">Sicherheit</a>
-					<a href="#ablauf">So funktioniert's</a>
-					<a href="#top">Änderungen</a>
-				</div>
-				<div class="foot-col">
-					<h4>Unternehmen</h4>
-					<a href="#top">Über uns</a>
-					<a href="#kontakt">Kontakt</a>
-					<a href="#top">Karriere</a>
-					<a href="#top">Blog</a>
-				</div>
-				<div class="foot-col">
-					<h4>Rechtliches</h4>
-					<a href="#top">Impressum</a>
-					<a href="#top">Datenschutz</a>
-					<a href="#top">AGB</a>
-					<a href="#top">DSGVO</a>
-				</div>
-			</div>
-			<div class="foot-bottom">
-				<span>© 2026 Kliniq. Alle Rechte vorbehalten.</span>
-				<div class="foot-badges">
-					<span><ShieldCheckIcon /> DSGVO-konform</span>
-					<span><ServerIcon /> In der EU gehostet</span>
-				</div>
-			</div>
+			{/each}
 		</div>
+		<a class="action" href="/schedule"><Calendar size={18} />{t.go}</a>
+	</section>
+	<section class="about" id="about">
+		<div>
+			<h2>{t.behind}</h2>
+			<a href="https://github.com/oleksandr-izotov/kliniq" target="_blank" rel="noreferrer"
+				>GitHub</a
+			>
+		</div>
+		<div class="qa">
+			{#each t.items as [question, answer] (question)}
+				<details>
+					<summary>{question}<Plus size={19} /></summary>
+					<p>{answer}</p>
+				</details>
+			{/each}
+		</div>
+	</section>
+	<footer>
+		<Brand href="#top" /><a href="https://izotov.dev">Oleksandr Izotov</a><a href="/register"
+			>{t.register}</a
+		><a href="#top">{t.top}</a>
 	</footer>
-</div>
-
-<style>
-	/* Kliniq marketing landing (DE). Ported from the redesign handoff onto the
-	 * app's own tokens so theme follows mode-watcher (.dark on <html>). */
-	.landing {
-		--acc: var(--primary);
-		--acc-dk: color-mix(in oklch, var(--primary) 78%, #000);
-		--acc-lt: color-mix(in oklch, var(--primary) 55%, #fff);
-		--ink: var(--foreground);
-		--t2: var(--muted-foreground);
-		--t3: color-mix(in oklch, var(--muted-foreground) 72%, transparent);
-		--bd: var(--border);
-		--line: color-mix(in oklch, var(--border) 55%, transparent);
-		--surface: var(--card);
-		--surface-2: color-mix(in oklch, var(--card) 92%, var(--background));
-		--bg: var(--background);
-		--ez: cubic-bezier(0.2, 0.7, 0.3, 1);
-		background: var(--bg);
-		color: var(--ink);
-		font-family: var(--font-sans);
-		overflow-x: hidden;
-	}
-	:global(.dark) .landing {
-		--acc-dk: color-mix(in oklch, var(--primary) 60%, #fff);
-		--acc-lt: color-mix(in oklch, var(--primary) 40%, #fff);
-	}
-	.landing :global(svg) {
-		width: 1em;
-		height: 1em;
-	}
-	.wrap {
-		width: 100%;
-		max-width: 1180px;
-		margin: 0 auto;
-		padding: 0 28px;
-	}
-	.btn :global(svg) {
-		width: 17px;
-		height: 17px;
-	}
-
-	/* reveal-on-scroll */
-	.rv {
-		opacity: 0;
-		transform: translateY(20px);
-		transition:
-			opacity 0.7s var(--ez),
-			transform 0.7s var(--ez);
-	}
-	.rv.in {
-		opacity: 1;
-		transform: none;
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.rv {
-			opacity: 1;
-			transform: none;
-			transition: none;
-		}
-	}
-
-	/* nav */
-	.nav {
-		position: sticky;
-		top: 0;
-		z-index: 50;
-		backdrop-filter: blur(14px);
-		background: color-mix(in oklch, var(--bg) 78%, transparent);
-		border-bottom: 1px solid transparent;
-		transition:
-			border-color 0.2s,
-			background 0.2s;
-	}
-	.nav.scrolled {
-		border-bottom-color: var(--bd);
-	}
-	.nav-in {
-		display: flex;
-		align-items: center;
-		gap: 28px;
-		height: 68px;
-	}
-	.brand {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-	.brand .mark {
-		width: 32px;
-		height: 32px;
-		border-radius: 9px;
-		box-shadow: 0 2px 8px -1px color-mix(in oklch, var(--acc) 50%, transparent);
-	}
-	.brand b {
-		font-size: 19px;
-		font-weight: 700;
-		letter-spacing: -0.03em;
-	}
-	.nav-links {
-		display: flex;
-		gap: 4px;
-		margin-left: 8px;
-	}
-	.nav-links a {
-		font-size: 14px;
-		font-weight: 500;
-		color: var(--t2);
-		padding: 8px 13px;
-		border-radius: 9px;
-		transition:
-			background 0.15s,
-			color 0.15s;
-	}
-	.nav-links a:hover {
-		background: var(--line);
-		color: var(--ink);
-	}
-	.nav-cta {
-		margin-left: auto;
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-	@media (max-width: 860px) {
-		.nav-links {
-			display: none;
-		}
-	}
-
-	/* buttons */
-	.btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 8px;
-		font: inherit;
-		font-weight: 600;
-		font-size: 14px;
-		height: 44px;
-		padding: 0 20px;
-		border-radius: 11px;
-		border: 1px solid transparent;
-		cursor: pointer;
-		white-space: nowrap;
-		transition:
-			transform 0.15s var(--ez),
-			box-shadow 0.15s var(--ez),
-			background 0.15s,
-			border-color 0.15s;
-	}
-	.btn-pri {
-		background: linear-gradient(135deg, var(--acc), var(--acc-dk));
-		color: #fff;
-		box-shadow: 0 10px 24px -8px color-mix(in oklch, var(--acc) 55%, transparent);
-	}
-	:global(.dark) .landing .btn-pri {
-		color: #04130d;
-	}
-	.btn-pri:hover {
-		transform: translateY(-2px);
-		box-shadow: 0 16px 32px -8px color-mix(in oklch, var(--acc) 65%, transparent);
-	}
-	.btn-pri:active {
-		transform: translateY(0);
-	}
-	.btn-ghost {
-		background: var(--surface);
-		border-color: var(--bd);
-		color: var(--ink);
-		backdrop-filter: blur(8px);
-	}
-	.btn-ghost:hover {
-		background: var(--line);
-		border-color: var(--t3);
-	}
-	.btn-sm {
-		height: 38px;
-		padding: 0 15px;
-		font-size: 13.5px;
-	}
-	.btn-lg {
-		height: 50px;
-		padding: 0 26px;
-		font-size: 15px;
-	}
-
-	/* hero */
-	.hero {
-		position: relative;
-		padding: 72px 0 40px;
-		overflow: hidden;
-	}
-	.hero::before {
-		content: '';
-		position: absolute;
-		width: 760px;
-		height: 760px;
-		right: -240px;
-		top: -300px;
-		border-radius: 50%;
-		background: radial-gradient(
-			circle,
-			color-mix(in oklch, var(--acc) 18%, transparent),
-			transparent 66%
-		);
-		pointer-events: none;
-	}
-	.hero-grid {
-		position: relative;
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 48px;
-		align-items: center;
-	}
-	@media (max-width: 920px) {
-		.hero-grid {
-			grid-template-columns: 1fr;
-			gap: 36px;
-		}
-	}
-	.eyebrow {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		font-size: 13px;
-		font-weight: 600;
-		color: var(--acc-dk);
-		background: color-mix(in oklch, var(--acc) 12%, transparent);
-		border: 1px solid color-mix(in oklch, var(--acc) 22%, transparent);
-		padding: 6px 13px;
-		border-radius: 999px;
-		margin-bottom: 22px;
-	}
-	.eyebrow :global(svg) {
-		width: 15px;
-		height: 15px;
-	}
-	.hero h1 {
-		font-size: clamp(38px, 5vw, 58px);
-		font-weight: 800;
-		letter-spacing: -0.035em;
-		line-height: 1.04;
-		margin: 0;
-	}
-	.hero h1 .g {
-		background: linear-gradient(120deg, var(--acc), var(--acc-dk));
-		-webkit-background-clip: text;
-		background-clip: text;
-		-webkit-text-fill-color: transparent;
-	}
-	.hero p.lead {
-		font-size: 18px;
-		line-height: 1.6;
-		color: var(--t2);
-		margin: 22px 0 0;
-		max-width: 540px;
-	}
-	.hero-cta {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 12px;
-		margin-top: 30px;
-	}
-	.hero-note {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		font-size: 13px;
-		color: var(--t3);
-		margin-top: 18px;
-	}
-	.hero-note :global(svg) {
-		width: 15px;
-		height: 15px;
-		color: var(--acc);
-	}
-
-	.hero-visual {
-		position: relative;
-	}
-	.hero-bg {
-		position: absolute;
-		inset: -26px;
-		border-radius: 26px;
-		z-index: 0;
-		background:
-			linear-gradient(
-				180deg,
-				color-mix(in oklch, var(--bg) 32%, transparent),
-				color-mix(in oklch, var(--bg) 58%, transparent)
-			),
-			url('/landing/hero-bg.webp') center/cover no-repeat;
-		box-shadow: 0 40px 90px -42px rgba(15, 23, 42, 0.4);
-		border: 1px solid color-mix(in oklch, var(--ink) 6%, transparent);
-	}
-	:global(.dark) .landing .hero-bg {
-		background:
-			linear-gradient(180deg, rgba(7, 13, 22, 0.5), rgba(7, 13, 22, 0.7)),
-			url('/landing/hero-bg.webp') center/cover no-repeat;
-		border-color: rgba(255, 255, 255, 0.08);
-		box-shadow: 0 40px 90px -42px #000;
-	}
-	.mock {
-		position: relative;
-		z-index: 1;
-		background: var(--surface);
-		border: 1px solid var(--bd);
-		border-radius: 18px;
-		box-shadow: 0 30px 70px -28px rgba(15, 23, 42, 0.3);
-		overflow: hidden;
-		backdrop-filter: blur(10px);
-	}
-	:global(.dark) .landing .mock {
-		background: #0c1320;
-		box-shadow: 0 30px 70px -30px #000;
-	}
-	.mock-bar {
-		display: flex;
-		align-items: center;
-		gap: 7px;
-		height: 38px;
-		padding: 0 14px;
-		border-bottom: 1px solid var(--line);
-		background: var(--surface-2);
-	}
-	.dot {
-		width: 10px;
-		height: 10px;
-		border-radius: 50%;
-	}
-	.mock-bar .mb-title {
-		margin-left: 10px;
-		font-size: 12px;
-		color: var(--t3);
-		font-weight: 500;
-	}
-
-	/* mini schedule inside mock */
-	.msched {
-		display: grid;
-		grid-template-columns: 34px 1fr 1fr 1fr;
-	}
-	.ms-axh {
-		border-bottom: 1px solid var(--line);
-	}
-	.ms-colh {
-		border-bottom: 1px solid var(--line);
-		border-left: 1px solid var(--line);
-		padding: 9px 8px;
-	}
-	.ms-colh .c {
-		font-family: var(--font-mono);
-		font-size: 9px;
-		color: var(--t3);
-	}
-	.ms-colh .n {
-		font-size: 11px;
-		font-weight: 600;
-	}
-	.ms-axis {
-		position: relative;
-	}
-	.ms-axis .tk {
-		position: absolute;
-		right: 6px;
-		font-family: var(--font-mono);
-		font-size: 8.5px;
-		color: var(--t3);
-		transform: translateY(-50%);
-	}
-	.ms-col {
-		position: relative;
-		border-left: 1px solid var(--line);
-	}
-	.ms-line {
-		position: absolute;
-		left: 0;
-		right: 0;
-		border-top: 1px solid color-mix(in oklch, var(--border) 40%, transparent);
-	}
-	:global(.dark) .landing .ms-line {
-		border-top-color: rgba(255, 255, 255, 0.05);
-	}
-	.ms-bk {
-		position: absolute;
-		left: 4px;
-		right: 4px;
-		border-radius: 7px;
-		padding: 5px 7px;
-		overflow: hidden;
-		box-shadow: 0 4px 10px -6px rgba(15, 23, 42, 0.3);
-	}
-	.ms-bk .t {
-		font-family: var(--font-mono);
-		font-size: 8px;
-		font-weight: 600;
-		opacity: 0.7;
-	}
-	.ms-bk .o {
-		font-size: 10px;
-		font-weight: 600;
-		line-height: 1.2;
-		margin-top: 1px;
-	}
-	.ms-s {
-		background: linear-gradient(135deg, color-mix(in oklch, var(--acc) 12%, #fff), #fff);
-		border: 1px solid color-mix(in oklch, var(--acc) 35%, transparent);
-	}
-	.ms-a {
-		background: linear-gradient(135deg, #fffbeb, #fff);
-		border: 1px solid color-mix(in srgb, #f59e0b 45%, transparent);
-	}
-	.ms-bk.ms-c {
-		background: color-mix(in oklch, var(--surface-2) 70%, var(--bg));
-		border: 1px solid var(--bd);
-		color: var(--t2);
-	}
-	:global(.dark) .landing .ms-s {
-		background: color-mix(in oklch, var(--acc) 16%, transparent);
-		border-color: color-mix(in oklch, var(--acc) 45%, transparent);
-	}
-	:global(.dark) .landing .ms-a {
-		background: rgba(245, 158, 11, 0.18);
-		border-color: rgba(251, 191, 36, 0.55);
-	}
-	:global(.dark) .landing .ms-bk .o {
-		color: #f1f5f9;
-	}
-	:global(.dark) .landing .ms-bk.ms-c .o {
-		color: var(--t2);
-	}
-	.ms-now {
-		position: absolute;
-		left: 0;
-		right: 0;
-		border-top: 2px solid var(--acc);
-		z-index: 2;
-	}
-	.ms-now::before {
-		content: '';
-		position: absolute;
-		left: -3px;
-		top: -3px;
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: var(--acc);
-	}
-
-	/* trust strip */
-	.trust {
-		padding: 28px 0 8px;
-	}
-	.trust p {
-		text-align: center;
-		font-size: 12px;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--t3);
-		margin: 0 0 18px;
-	}
-	.trust-row {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
-		gap: 14px 40px;
-		opacity: 0.85;
-	}
-	.trust-row span {
-		display: inline-flex;
-		align-items: center;
-		gap: 9px;
-		font-size: 17px;
-		font-weight: 700;
-		letter-spacing: -0.02em;
-		color: #94a3b8;
-	}
-	.trust-row span :global(svg) {
-		width: 19px;
-		height: 19px;
-	}
-
-	/* section heading */
-	.sec {
-		padding: 88px 0;
-	}
-	.sec-head {
-		max-width: 660px;
-		margin: 0 auto 52px;
-		text-align: center;
-	}
-	.sec-tag {
-		font-size: 13px;
-		font-weight: 700;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--acc-dk);
-	}
-	.sec-head h2 {
-		font-size: clamp(30px, 3.6vw, 42px);
-		font-weight: 800;
-		letter-spacing: -0.03em;
-		line-height: 1.1;
-		margin: 12px 0 0;
-	}
-	.sec-head p {
-		font-size: 17px;
-		line-height: 1.6;
-		color: var(--t2);
-		margin: 16px 0 0;
-	}
-
-	/* features */
-	.feat-grid {
-		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		gap: 20px;
-	}
-	@media (max-width: 920px) {
-		.feat-grid {
-			grid-template-columns: 1fr 1fr;
-		}
-	}
-	@media (max-width: 600px) {
-		.feat-grid {
-			grid-template-columns: 1fr;
-		}
-	}
-	.feat {
-		background: var(--surface);
-		border: 1px solid var(--bd);
-		border-radius: 18px;
-		padding: 26px;
-		backdrop-filter: blur(10px);
-		transition:
-			transform 0.18s var(--ez),
-			border-color 0.18s,
-			box-shadow 0.18s;
-	}
-	.feat:hover {
-		transform: translateY(-3px);
-		border-color: color-mix(in oklch, var(--acc) 35%, transparent);
-		box-shadow: 0 18px 40px -22px rgba(15, 23, 42, 0.25);
-	}
-	.feat-ic {
-		width: 46px;
-		height: 46px;
-		border-radius: 13px;
-		background: color-mix(in oklch, var(--acc) 13%, transparent);
-		color: var(--acc-dk);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		margin-bottom: 18px;
-	}
-	.feat-ic :global(svg) {
-		width: 22px;
-		height: 22px;
-	}
-	.feat h3 {
-		font-size: 17px;
-		font-weight: 700;
-		letter-spacing: -0.01em;
-		margin: 0 0 8px;
-	}
-	.feat p {
-		font-size: 14px;
-		line-height: 1.6;
-		color: var(--t2);
-		margin: 0;
-	}
-
-	/* split */
-	.split {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 56px;
-		align-items: center;
-	}
-	@media (max-width: 920px) {
-		.split {
-			grid-template-columns: 1fr;
-			gap: 36px;
-		}
-	}
-	.split.rev .split-text {
-		order: 2;
-	}
-	@media (max-width: 920px) {
-		.split.rev .split-text {
-			order: 0;
-		}
-	}
-	.split-text h2 {
-		font-size: clamp(26px, 3vw, 36px);
-		font-weight: 800;
-		letter-spacing: -0.03em;
-		line-height: 1.12;
-		margin: 0;
-	}
-	.split-text > p {
-		font-size: 16px;
-		line-height: 1.65;
-		color: var(--t2);
-		margin: 16px 0 0;
-	}
-	.split-list {
-		list-style: none;
-		padding: 0;
-		margin: 24px 0 0;
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-	}
-	.split-list li {
-		display: flex;
-		gap: 12px;
-		align-items: flex-start;
-		font-size: 14.5px;
-		line-height: 1.5;
-	}
-	.split-list .ck {
-		width: 24px;
-		height: 24px;
-		border-radius: 8px;
-		flex-shrink: 0;
-		background: color-mix(in oklch, var(--acc) 14%, transparent);
-		color: var(--acc-dk);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		margin-top: 1px;
-	}
-	.split-list .ck :global(svg) {
-		width: 14px;
-		height: 14px;
-	}
-	.split-list b {
-		font-weight: 600;
-	}
-	.split-visual {
-		position: relative;
-		border-radius: 22px;
-		overflow: hidden;
-	}
-	.split-photo {
-		width: 100%;
-		border-radius: 18px;
-		border: 1px solid var(--bd);
-		box-shadow: 0 30px 70px -30px rgba(15, 23, 42, 0.3);
-		aspect-ratio: 4 / 5;
-		object-fit: cover;
-		max-height: 600px;
-	}
-	:global(.dark) .landing .split-photo {
-		box-shadow: 0 30px 70px -30px #000;
-	}
-
-	/* security band (always Midnight) */
-	.band {
-		position: relative;
-		background: #070d16;
-		color: #e2e8f0;
-		overflow: hidden;
-	}
-	:global(.dark) .landing .band {
-		border-block: 1px solid rgba(255, 255, 255, 0.07);
-	}
-	.band::before {
-		content: '';
-		position: absolute;
-		width: 680px;
-		height: 680px;
-		left: 50%;
-		top: -360px;
-		transform: translateX(-50%);
-		border-radius: 50%;
-		background: radial-gradient(
-			circle,
-			color-mix(in oklch, var(--acc) 26%, transparent),
-			transparent 65%
-		);
-	}
-	.band .sec-head h2 {
-		color: #fff;
-	}
-	.band .sec-head p {
-		color: #94a3b8;
-	}
-	.band .sec-tag {
-		color: var(--acc-lt);
-	}
-	.band-grid {
-		position: relative;
-		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		gap: 16px;
-	}
-	@media (max-width: 920px) {
-		.band-grid {
-			grid-template-columns: 1fr 1fr;
-		}
-	}
-	.bcard {
-		background: rgba(255, 255, 255, 0.04);
-		border: 1px solid rgba(255, 255, 255, 0.09);
-		border-radius: 16px;
-		padding: 22px;
-		backdrop-filter: blur(10px);
-	}
-	.bcard-ic {
-		width: 42px;
-		height: 42px;
-		border-radius: 12px;
-		background: color-mix(in oklch, var(--acc) 18%, transparent);
-		color: var(--acc-lt);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		margin-bottom: 14px;
-	}
-	.bcard-ic :global(svg) {
-		width: 20px;
-		height: 20px;
-	}
-	.bcard h3 {
-		font-size: 15px;
-		font-weight: 700;
-		margin: 0 0 6px;
-		color: #fff;
-	}
-	.bcard p {
-		font-size: 13px;
-		line-height: 1.55;
-		color: #94a3b8;
-		margin: 0;
-	}
-
-	/* stats */
-	.stats-row {
-		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		gap: 24px;
-		text-align: center;
-	}
-	@media (max-width: 760px) {
-		.stats-row {
-			grid-template-columns: 1fr 1fr;
-			gap: 32px;
-		}
-	}
-	.stat-v {
-		font-size: clamp(34px, 4vw, 46px);
-		font-weight: 800;
-		letter-spacing: -0.03em;
-		line-height: 1;
-		background: linear-gradient(135deg, var(--acc), var(--acc-dk));
-		-webkit-background-clip: text;
-		background-clip: text;
-		-webkit-text-fill-color: transparent;
-	}
-	.stat-l {
-		font-size: 14px;
-		color: var(--t2);
-		margin-top: 10px;
-	}
-
-	/* CTA banner */
-	.cta-band {
-		position: relative;
-		border-radius: 28px;
-		overflow: hidden;
-		background: linear-gradient(135deg, var(--acc), var(--acc-dk));
-		padding: 56px 40px;
-		text-align: center;
-		color: #fff;
-		box-shadow: 0 30px 70px -28px color-mix(in oklch, var(--acc) 60%, transparent);
-	}
-	.cta-band::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: radial-gradient(120% 140% at 80% 10%, rgba(255, 255, 255, 0.22), transparent 55%);
-	}
-	.cta-band h2 {
-		position: relative;
-		font-size: clamp(28px, 3.4vw, 40px);
-		font-weight: 800;
-		letter-spacing: -0.03em;
-		margin: 0;
-	}
-	.cta-band p {
-		position: relative;
-		font-size: 17px;
-		opacity: 0.92;
-		margin: 14px auto 28px;
-		max-width: 520px;
-		line-height: 1.5;
-	}
-	.cta-band .row {
-		position: relative;
-		display: flex;
-		gap: 12px;
-		justify-content: center;
-		flex-wrap: wrap;
-	}
-	.cta-band .btn-light {
-		background: #fff;
-		color: var(--acc-dk);
-	}
-	.cta-band .btn-light:hover {
-		transform: translateY(-2px);
-		box-shadow: 0 14px 30px -8px rgba(0, 0, 0, 0.3);
-	}
-	.cta-band .btn-outline {
-		background: transparent;
-		border-color: rgba(255, 255, 255, 0.5);
-		color: #fff;
-	}
-	.cta-band .btn-outline:hover {
-		background: rgba(255, 255, 255, 0.12);
-	}
-
-	/* FAQ */
-	.faq {
-		max-width: 780px;
-		margin: 0 auto;
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-	.faq-item {
-		background: var(--surface);
-		border: 1px solid var(--bd);
-		border-radius: 14px;
-		overflow: hidden;
-		backdrop-filter: blur(10px);
-		transition:
-			border-color 0.18s,
-			box-shadow 0.18s;
-	}
-	.faq-item[open] {
-		border-color: color-mix(in oklch, var(--acc) 32%, transparent);
-		box-shadow: 0 14px 34px -22px rgba(15, 23, 42, 0.22);
-	}
-	.faq-item summary {
-		list-style: none;
-		cursor: pointer;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 16px;
-		padding: 18px 20px;
-		font-size: 16px;
-		font-weight: 600;
-		letter-spacing: -0.01em;
-		color: var(--ink);
-	}
-	.faq-item summary::-webkit-details-marker {
-		display: none;
-	}
-	.faq-item summary :global(svg) {
-		width: 18px;
-		height: 18px;
-		color: var(--t3);
-		flex-shrink: 0;
-		transition:
-			transform 0.22s var(--ez),
-			color 0.18s;
-	}
-	.faq-item[open] summary :global(svg) {
-		transform: rotate(180deg);
-		color: var(--acc);
-	}
-	.faq-item summary:hover {
-		color: var(--acc-dk);
-	}
-	.faq-a {
-		padding: 0 20px 18px;
-		font-size: 14.5px;
-		line-height: 1.6;
-		color: var(--t2);
-		max-width: 64ch;
-	}
-
-	/* footer */
-	.foot {
-		border-top: 1px solid var(--bd);
-		padding: 56px 0 40px;
-	}
-	.foot-grid {
-		display: grid;
-		grid-template-columns: 1.5fr 1fr 1fr 1fr;
-		gap: 32px;
-	}
-	@media (max-width: 760px) {
-		.foot-grid {
-			grid-template-columns: 1fr 1fr;
-			gap: 28px;
-		}
-	}
-	.foot-brand p {
-		font-size: 13.5px;
-		color: var(--t2);
-		line-height: 1.6;
-		margin: 14px 0 0;
-		max-width: 280px;
-	}
-	.foot-col h4 {
-		font-size: 12px;
-		font-weight: 700;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		color: var(--t3);
-		margin: 0 0 14px;
-	}
-	.foot-col a {
-		display: block;
-		font-size: 14px;
-		color: var(--t2);
-		padding: 5px 0;
-		transition: color 0.15s;
-	}
-	.foot-col a:hover {
-		color: var(--acc-dk);
-	}
-	.foot-bottom {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 12px;
-		justify-content: space-between;
-		align-items: center;
-		margin-top: 44px;
-		padding-top: 24px;
-		border-top: 1px solid var(--bd);
-		font-size: 13px;
-		color: var(--t3);
-	}
-	.foot-badges {
-		display: flex;
-		gap: 16px;
-	}
-	.foot-badges span {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-	}
-	.foot-badges :global(svg) {
-		width: 14px;
-		height: 14px;
-	}
-</style>
+</main>

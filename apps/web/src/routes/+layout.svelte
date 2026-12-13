@@ -7,7 +7,7 @@
 </script>
 
 <svelte:head>
-	<link rel="icon" href="/icon.svg" />
+	<link rel="icon" href="/kliniq/mark.svg" />
 	<meta
 		name="description"
 		content="Kliniq — operating-room scheduling for modern clinics. Bookings, schedules, and audit trails in one place."

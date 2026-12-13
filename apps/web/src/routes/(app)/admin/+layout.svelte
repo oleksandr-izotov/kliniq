@@ -19,7 +19,7 @@
 <div class="contents">
 	<div class="mx-auto w-full max-w-7xl space-y-6">
 		<header class="space-y-3">
-			<nav class="border-b" aria-label="Admin sections">
+			<nav class="k-tabs" aria-label="Admin sections">
 				<ul class="-mb-px flex gap-1">
 					{#each tabs as tab (tab.href)}
 						<li>

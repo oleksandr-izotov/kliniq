@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Badge from '$lib/components/Badge.svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -73,12 +74,15 @@
 
 <div class="contents">
 	<div class="mx-auto w-full max-w-2xl space-y-6">
-		<header class="space-y-1">
-			<h1 class="t-h1">Profile</h1>
-			<p class="text-sm text-muted-foreground">
-				Your display name is what colleagues see on bookings and the schedule. Email and role are
-				managed by an admin.
-			</p>
+		<header class="profile-banner">
+			<section>
+				<h1 class="t-h1">Profile</h1>
+				<p class="text-sm text-muted-foreground">
+					Your display name is what colleagues see on bookings and the schedule. Email and role are
+					managed by an admin.
+				</p>
+			</section>
+			<div class="art"><Badge compact name={data.user.displayName} role={data.user.role} /></div>
 		</header>
 
 		<Card.Root class="rounded-2xl">
@@ -132,3 +136,35 @@
 		</Card.Root>
 	</div>
 </div>
+
+<style>
+	.profile-banner {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		overflow: hidden;
+		padding: 32px;
+		background: linear-gradient(112deg, var(--accent), var(--paint));
+		border-radius: 20px;
+		gap: 20px;
+	}
+	.profile-banner section {
+		flex: 1;
+	}
+	.profile-banner p {
+		max-width: 42ch;
+	}
+	.art {
+		height: 120px;
+		padding-right: 24px;
+		padding-top: 4px;
+	}
+	@media (max-width: 580px) {
+		.art {
+			display: none;
+		}
+		.profile-banner {
+			padding: 22px;
+		}
+	}
+</style>

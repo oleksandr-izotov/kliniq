@@ -24,15 +24,18 @@
 	} from '$lib/util/eventSource';
 	import BookingFormDialog from '$lib/components/bookings/BookingFormDialog.svelte';
 	import BookingSidePanel from '$lib/components/bookings/BookingSidePanel.svelte';
-	import ModeToggle from '$lib/components/ModeToggle.svelte';
+	import { roomArt, surgeonTone } from '$lib/util/visual';
+	import SlotFinder from '$lib/components/bookings/SlotFinder.svelte';
+	import ScanSearch from '@lucide/svelte/icons/scan-search';
+	import Clock from '@lucide/svelte/icons/clock';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 
-	const PIXELS_PER_MINUTE = 1.2; // 60 min ≈ 72px row height
+	const PIXELS_PER_MINUTE = 1.4; // 60 min ≈ 84px row height
 	const SLOT_MINUTES = 30;
-	const HEADER_PX = 56; // sticky column-header row height (matches CSS)
-	const COMPACT_PX = 70; // blocks shorter than this hide their footer
+	const HEADER_PX = 66; // sticky column-header row height (matches CSS)
+	const COMPACT_PX = 76; // blocks shorter than this hide their footer
 
 	let clinic = $state<ClinicSettingsDto | null>(null);
 	let rooms = $state<readonly OperatingRoomDto[]>([]);
@@ -49,11 +52,12 @@
 	let bootError = $state<string | null>(null);
 
 	// ---- Dialog state ----------------------------------------------------
+	let finding = $state(false);
 	let dialogOpen = $state(false);
 	let dialogMode = $state<'create' | 'edit'>('create');
-	let dialogPrefill = $state<{ date: string; time: string; operatingRoomId?: string } | undefined>(
-		undefined
-	);
+	let dialogPrefill = $state<
+		{ date: string; time: string; operatingRoomId?: string; duration?: number } | undefined
+	>(undefined);
 	let dialogExisting = $state<BookingDto | undefined>(undefined);
 
 	// ---- Side panel state ------------------------------------------------
@@ -67,6 +71,15 @@
 
 	// ---- Real-time stream ------------------------------------------------
 	let stream: BookingEventStream | null = null;
+	let disposed = false;
+	function openDashboardSelection(day: ScheduleDto | null) {
+		// The dashboard points into today's already authorised response. Never fetch a record by fragment.
+		if (!day || !location.hash.startsWith('#booking-')) return;
+		const target = day.operatingRooms
+			.flatMap((room) => room.bookings)
+			.find((b) => '#booking-' + encodeURIComponent(b.id) === location.hash);
+		if (target) selectBooking(target);
+	}
 
 	onMount(async () => {
 		try {
@@ -79,6 +92,8 @@
 			weekFrom = date;
 			weekOrId = rooms[0]?.id ?? null;
 			await loadSchedule();
+			if (disposed) return;
+			openDashboardSelection(schedule);
 			// Subscribe AFTER initial state is in place — onConnect fires on
 			// open + every reconnect and triggers a fresh schedule fetch, so
 			// any events we missed while disconnected get reconciled in the
@@ -94,7 +109,10 @@
 		}
 	});
 
-	onDestroy(() => stream?.close());
+	onDestroy(() => {
+		disposed = true;
+		stream?.close();
+	});
 
 	async function handleBookingEvent(event: BookingEventPayload) {
 		// Refresh the visible day (cheap; the day-view query is one round-trip).
@@ -106,7 +124,8 @@
 		// not from the schedule, and otherwise wouldn't pick up the change.
 		if (selectedBooking && selectedBooking.id === event.bookingId) {
 			try {
-				selectedBooking = await bookingsApi.get(event.bookingId);
+				const update = await bookingsApi.get(event.bookingId);
+				if (selectedBooking?.id === update.id) selectedBooking = update;
 			} catch {
 				// Ignore — the next user action on the panel will surface
 				// any persistent issue.
@@ -402,7 +421,6 @@
 			.padStart(2, '0')}:${(nowMin % 60).toString().padStart(2, '0')}`
 	);
 	// Crumb date: long, readable; week shows the range start.
-	const crumbDate = $derived(view === 'week' ? `Week of ${weekFrom}` : date);
 
 	// ---- Surgeon / status display helpers --------------------------------
 	function surgeonName(id: string): string {
@@ -424,6 +442,14 @@
 
 	// Toolbar "New booking" — opens create prefilled with a sensible default
 	// slot (now, snapped) on the visible OR/day.
+	function useSlot(operatingRoomId: string, time: string, duration: number) {
+		if (scheduleLoading || schedule?.date !== date) return;
+		finding = false;
+		dialogPrefill = { date, operatingRoomId, time, duration };
+		dialogExisting = undefined;
+		dialogMode = 'create';
+		dialogOpen = true;
+	}
 	function openCreateCta() {
 		if (!clinic || rooms.length === 0) return;
 		const base = showNow ? Math.round(nowMin / SLOT_MINUTES) * SLOT_MINUTES : startMin;
@@ -446,55 +472,33 @@
 </svelte:head>
 
 <div class="contents">
-	<div class="mx-auto w-full max-w-7xl space-y-4">
-		<header class="flex flex-wrap items-start justify-between gap-3">
-			<div class="space-y-1">
+	<div class="mx-auto w-full">
+		<header class="k-heading">
+			<div>
 				<h1 class="t-h1">Schedule</h1>
-				{#if clinic}
-					<p class="t-mono text-xs text-muted-foreground">
-						{clinic.name} · {crumbDate} · {clinic.timezone}
-					</p>
-				{/if}
+				{#if clinic}<p>{clinic.name} · {clinic.timezone}</p>{/if}
 			</div>
-			<div class="flex flex-wrap items-center gap-2">
-				<!-- Day / Week segmented control -->
-				<div class="inline-flex rounded-[10px] bg-muted p-[3px]" role="group" aria-label="View">
-					<button
-						type="button"
-						class="rounded-[7px] px-3.5 py-1.5 text-sm font-medium transition-colors {view === 'day'
-							? 'bg-card text-foreground shadow-sm'
-							: 'text-muted-foreground hover:text-foreground'}"
-						onclick={() => setView('day')}
-						aria-pressed={view === 'day'}
+			<div class="cta">
+				{#if view === 'day' && schedule?.date === date && schedule.operatingRooms.some((r) => r.status === 'ACTIVE')}
+					<Button
+						variant="outline"
+						aria-label="Find a slot"
+						title="Find a slot"
+						disabled={scheduleLoading}
+						onclick={() => (finding = true)}
+						><ScanSearch class="size-4" /><span class="find-label">Find a slot</span></Button
 					>
-						Day
-					</button>
-					<button
-						type="button"
-						class="rounded-[7px] px-3.5 py-1.5 text-sm font-medium transition-colors {view ===
-						'week'
-							? 'bg-card text-foreground shadow-sm'
-							: 'text-muted-foreground hover:text-foreground'}"
-						onclick={() => setView('week')}
-						aria-pressed={view === 'week'}
-					>
-						Week
-					</button>
-				</div>
-
-				{#if view === 'week'}
-					<select
-						bind:value={weekOrId}
-						onchange={loadSchedule}
-						disabled={loading || rooms.length === 0}
-						class="h-9 rounded-[10px] border border-input bg-card px-3 text-sm font-medium"
-					>
-						{#each rooms as r (r.id)}
-							<option value={r.id}>{r.code} · {r.name}</option>
-						{/each}
-					</select>
 				{/if}
-
+				<Button
+					class="cta-gradient"
+					onclick={openCreateCta}
+					disabled={loading || !clinic || !rooms.length}
+					><PlusIcon class="size-4" />New booking</Button
+				>
+			</div>
+		</header>
+		<div class="k-bar">
+			<div class="jump">
 				<!-- Prev / date / next -->
 				<Button
 					variant="outline"
@@ -508,6 +512,7 @@
 				{#if view === 'day'}
 					<Input
 						type="date"
+						aria-label="Schedule date"
 						bind:value={date}
 						onchange={dateChanged}
 						disabled={loading}
@@ -516,6 +521,7 @@
 				{:else}
 					<Input
 						type="date"
+						aria-label="Schedule date"
 						bind:value={weekFrom}
 						onchange={loadSchedule}
 						disabled={loading}
@@ -544,14 +550,48 @@
 				>
 					{view === 'week' ? 'This week' : 'Today'}
 				</Button>
-
-				<ModeToggle />
-
-				<Button class="cta-gradient gap-1.5" onclick={openCreateCta} disabled={loading}>
-					<PlusIcon class="size-4" /> New booking
-				</Button>
 			</div>
-		</header>
+			<div class="views">
+				<!-- Day / Week segmented control -->
+				<div class="inline-flex rounded-[10px] bg-muted p-[3px]" role="group" aria-label="View">
+					<button
+						type="button"
+						class="rounded-[7px] px-3.5 py-1.5 text-sm font-medium transition-colors {view === 'day'
+							? 'bg-card text-foreground shadow-sm'
+							: 'text-muted-foreground hover:text-foreground'}"
+						onclick={() => setView('day')}
+						aria-pressed={view === 'day'}
+					>
+						Day
+					</button>
+					<button
+						type="button"
+						class="rounded-[7px] px-3.5 py-1.5 text-sm font-medium transition-colors {view ===
+						'week'
+							? 'bg-card text-foreground shadow-sm'
+							: 'text-muted-foreground hover:text-foreground'}"
+						onclick={() => setView('week')}
+						aria-pressed={view === 'week'}
+					>
+						Week
+					</button>
+				</div>
+
+				{#if view === 'week'}
+					<select
+						aria-label="Operating room for week"
+						bind:value={weekOrId}
+						onchange={loadSchedule}
+						disabled={loading || rooms.length === 0}
+						class="h-9 rounded-[10px] border border-input bg-card px-3 text-sm font-medium"
+					>
+						{#each rooms as r (r.id)}
+							<option value={r.id}>{r.code} · {r.name}</option>
+						{/each}
+					</select>
+				{/if}
+			</div>
+		</div>
 
 		{#if loading}
 			<p class="text-sm text-muted-foreground">Loading…</p>
@@ -597,11 +637,12 @@
 							class="sched-grid"
 							style="grid-template-columns: 56px repeat({ors.length}, minmax(260px, 1fr))"
 						>
-							<div class="axis-h"></div>
-							{#each ors as or (or.id)}
+							<div class="axis-h"><Clock size={17} /></div>
+							{#each ors as or, index (or.id)}
 								<div class="col-h">
-									<span class="t-mono text-[11px] text-muted-foreground">{or.code}</span>
-									<span class="truncate text-[13.5px] font-semibold">{or.name}</span>
+									<img src={roomArt(index)} alt="" />
+									<span class="t-mono text-[12px] text-muted-foreground">{or.code}</span>
+									<span class="truncate text-[15px] font-semibold">{or.name}</span>
 									{#if or.status !== 'ACTIVE'}<span class="or-pill">{or.status}</span>{/if}
 								</div>
 							{/each}
@@ -638,6 +679,13 @@
 										<button
 											type="button"
 											class="bk"
+											data-tone={surgeonTone(b.surgeonId)}
+											class:short={bookingHeight(b) < 37}
+											title={b.opType +
+												' · ' +
+												surgeonName(b.surgeonId) +
+												' · ' +
+												statusLabel(b.status)}
 											class:SCHEDULED={b.status === 'SCHEDULED'}
 											class:IN_PROGRESS={b.status === 'IN_PROGRESS'}
 											class:COMPLETED={b.status === 'COMPLETED'}
@@ -655,7 +703,6 @@
 												selectBooking(b);
 											}}
 										>
-											<span class="accent"></span>
 											<span class="tm">
 												{formatLocalTime(b.startsAt, schedule.timezone)}–{formatLocalTime(
 													b.endsAt,
@@ -701,10 +748,10 @@
 				<div class="board-scroll">
 					<div
 						class="sched-grid week"
-						style="grid-template-columns: 56px repeat(7, minmax(150px, 1fr))"
+						style="grid-template-columns: 56px repeat(7, minmax(132px, 1fr))"
 					>
 						<div class="axis-h">
-							<span class="t-mono text-[11px] text-muted-foreground">{ws.operatingRoom.code}</span>
+							<span class="t-mono text-[12px] text-muted-foreground">{ws.operatingRoom.code}</span>
 						</div>
 						{#each ws.days as day (day.date)}
 							<div class="col-h wk" class:today={day.date === today}>
@@ -751,6 +798,13 @@
 									<button
 										type="button"
 										class="bk"
+										data-tone={surgeonTone(b.surgeonId)}
+										class:short={bookingHeight(b) < 37}
+										title={b.opType +
+											' · ' +
+											surgeonName(b.surgeonId) +
+											' · ' +
+											statusLabel(b.status)}
 										class:SCHEDULED={b.status === 'SCHEDULED'}
 										class:IN_PROGRESS={b.status === 'IN_PROGRESS'}
 										class:COMPLETED={b.status === 'COMPLETED'}
@@ -764,7 +818,6 @@
 											selectBooking(b);
 										}}
 									>
-										<span class="accent"></span>
 										<span class="tm">
 											{formatLocalTime(b.startsAt, ws.timezone)}–{formatLocalTime(
 												b.endsAt,
@@ -772,6 +825,11 @@
 											)}
 										</span>
 										<span class="op">{b.opType}</span>
+										{#if !compact}<span class="ft"
+												><span class="who">{surgeonName(b.surgeonId)}</span><span class="stp"
+													>{statusLabel(b.status)}</span
+												></span
+											>{/if}
 									</button>
 								{/each}
 							</div>
@@ -788,6 +846,17 @@
 </div>
 
 {#if clinic}
+	{#if finding && schedule && schedule.date === date}
+		<SlotFinder
+			{schedule}
+			openAt={startMin}
+			closeAt={endMin}
+			minutes={clinic.defaultBookingMinutes}
+			pending={scheduleLoading}
+			onPick={useSlot}
+			onClose={() => (finding = false)}
+		/>
+	{/if}
 	<BookingFormDialog
 		open={dialogOpen}
 		mode={dialogMode}
@@ -796,7 +865,7 @@
 		{surgeons}
 		existing={dialogExisting}
 		prefill={dialogPrefill}
-		defaultMinutes={clinic.defaultBookingMinutes}
+		defaultMinutes={dialogPrefill?.duration ?? clinic.defaultBookingMinutes}
 		onClose={onDialogClose}
 		onSaved={onDialogSaved}
 	/>
@@ -814,385 +883,389 @@
 {/if}
 
 <style>
-	/* ===========================================================================
-	 * Schedule board — single sticky grid: [time-gutter | OR columns].
-	 * Faithful port of the redesign's Luminous/Midnight board, expressed against
-	 * the app's own semantic tokens so light/dark flip automatically.
-	 * ======================================================================== */
+	.cta {
+		gap: 9px;
+	}
+	@media (max-width: 710px) {
+		.cta {
+			gap: 5px;
+		}
+		.find-label {
+			display: none;
+		}
+	}
+	@media (max-width: 375px) {
+		.k-heading.k-heading {
+			display: flex;
+			flex-direction: column;
+			gap: 12px;
+		}
+		.k-heading.k-heading p {
+			max-width: 100%;
+		}
+		.find-label {
+			display: inline;
+		}
+	}
+	.k-heading,
+	.k-bar,
+	.jump,
+	.views,
+	.cta,
+	.col-h,
+	.bk .ft,
+	.axis-h {
+		display: flex;
+		align-items: center;
+	}
+	.k-heading,
+	.k-bar {
+		justify-content: space-between;
+		gap: 12px;
+		flex-wrap: wrap;
+	}
+	.k-heading p {
+		color: var(--muted-foreground);
+		font-size: 0.92rem;
+		margin-top: 8px;
+	}
+	.cta :global(button) {
+		min-height: 44px;
+	}
+	.k-bar {
+		margin: 24px 0 18px;
+	}
+	.jump,
+	.views {
+		gap: 8px;
+		max-width: 100%;
+	}
+	.jump :global(input) {
+		max-width: 174px;
+		font-size: 0.95rem;
+		min-height: 40px;
+	}
+	.views select {
+		max-width: min(18rem, 39vw);
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.views [role='group'] {
+		border: 1px solid var(--border);
+		background: var(--muted);
+		padding: 3px;
+	}
+	.views [role='group'] button {
+		min-width: 75px;
+	}
 	.board {
 		box-shadow: var(--shadow-lg);
+		isolation: isolate;
 	}
 	.board-scroll {
-		max-height: min(560px, calc(100vh - 290px));
+		max-height: max(380px, calc(100dvh - clamp(270px, 21vw, 370px)));
 		overflow: auto;
-		overscroll-behavior: contain;
+		scrollbar-width: thin;
+		scrollbar-color: var(--input) transparent;
+		scroll-padding: 66px 0 0 56px;
 	}
-	.board-scroll::-webkit-scrollbar {
-		width: 9px;
-		height: 9px;
-	}
-	.board-scroll::-webkit-scrollbar-thumb {
-		background: color-mix(in oklch, var(--foreground) 16%, transparent);
-		border-radius: 99px;
-		border: 3px solid transparent;
-		background-clip: padding-box;
-	}
-
 	.sched-grid {
 		display: grid;
 		position: relative;
 	}
-
-	/* ---- sticky headers / gutter ---- */
 	.axis-h,
 	.col-h {
-		height: 56px;
+		height: 66px;
 		position: sticky;
 		top: 0;
 		z-index: 4;
-		display: flex;
-		align-items: center;
-		background: color-mix(in oklch, var(--background) 90%, transparent);
-		backdrop-filter: blur(8px);
+		background: var(--card);
 		border-bottom: 1px solid var(--border);
+		justify-content: center;
+		min-width: 0;
 	}
 	.axis-h {
 		left: 0;
 		z-index: 5;
-		padding-left: 8px;
+		color: var(--muted-foreground);
+		overflow: hidden;
 	}
 	.col-h {
 		flex-direction: column;
-		justify-content: center;
-		gap: 1px;
-		padding: 0 12px;
-		border-left: 1px solid color-mix(in oklch, var(--border) 55%, transparent);
+		align-items: start;
+		gap: 2px;
+		border-left: 1px solid var(--border);
+		padding-inline: 16px 76px;
+	}
+	.col-h img {
+		width: 72px;
+		position: absolute;
+		right: 7px;
+		top: -3px;
+	}
+	.col-h span {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.col-h.wk {
 		align-items: center;
-		gap: 2px;
+		padding: 0;
 	}
-	.col-h.wk .c {
-		font-size: 10.5px;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
+	.col-h .c,
+	.or-pill {
+		font-size: 0.8rem;
 		color: var(--muted-foreground);
 	}
-	.col-h.wk .n {
-		font-size: 15px;
-		font-weight: 700;
+	.col-h .n {
+		font-weight: 600;
 	}
 	.col-h.today {
-		background: color-mix(in oklch, var(--primary) 9%, var(--background));
+		background: var(--accent);
+		color: var(--accent-foreground);
 	}
-	.col-h.today .n {
-		color: var(--primary);
-	}
-	.or-pill {
-		margin-top: 2px;
-		padding: 1px 6px;
-		border-radius: 999px;
-		font-size: 9px;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--muted-foreground);
-		background: var(--muted);
-	}
-
 	.axis {
 		position: sticky;
 		left: 0;
 		z-index: 3;
-		background: color-mix(in oklch, var(--background) 90%, transparent);
-		backdrop-filter: blur(8px);
+		background: var(--card);
 	}
 	.axis .tk {
 		position: absolute;
 		right: 8px;
-		transform: translateY(-50%);
-		font-family: var(--font-mono);
-		font-size: 10.5px;
+		translate: 0 6px;
+		font: 400 0.74rem var(--font-mono);
 		color: var(--muted-foreground);
 	}
-
-	/* ---- slot columns ---- */
 	.slots {
 		position: relative;
 		cursor: cell;
-		border-left: 1px solid color-mix(in oklch, var(--border) 55%, transparent);
+		border-left: 1px solid var(--border);
+		background-image: repeating-linear-gradient(
+			180deg,
+			transparent 0 41px,
+			color-mix(in srgb, var(--border) 50%, transparent) 41px 42px,
+			transparent 42px 84px
+		);
 	}
-	.slots:hover {
-		background: color-mix(in oklch, var(--foreground) 2%, transparent);
-	}
+	.slots:hover,
 	.slots.today {
-		background: color-mix(in oklch, var(--primary) 5%, transparent);
+		background-color: color-mix(in srgb, var(--primary) 2%, transparent);
 	}
 	.slots.dragover {
-		box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--primary) 45%, transparent);
+		box-shadow: inset 0 0 0 2px var(--primary);
 	}
 	.line {
 		position: absolute;
-		left: 0;
-		right: 0;
+		inset-inline: 0;
+		border-top: 1px solid var(--border);
 		pointer-events: none;
-		border-top: 1px solid color-mix(in oklch, var(--border) 50%, transparent);
 	}
-
-	/* ---- now indicator ---- */
-	.now {
-		position: absolute;
-		left: 56px;
-		right: 0;
-		height: 0;
-		z-index: 2;
-		pointer-events: none;
-		border-top: 2px dashed var(--primary);
-	}
-	.now::before {
-		content: '';
-		position: absolute;
-		left: 0;
-		top: -4px;
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--primary);
-		box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 22%, transparent);
-	}
-	.now-tag {
-		position: absolute;
-		left: 8px;
-		top: 50%;
-		transform: translateY(-50%);
-		padding: 2px 6px;
-		border-radius: 6px;
-		font-family: var(--font-mono);
-		font-size: 10px;
-		font-weight: 600;
-		line-height: 1.3;
-		color: var(--primary-foreground);
-		background: var(--primary);
-	}
+	.now,
 	.now-local {
 		position: absolute;
 		left: 0;
 		right: 0;
-		height: 0;
 		z-index: 2;
+		border-top: 2px solid #fc6438;
 		pointer-events: none;
-		border-top: 2px dashed var(--primary);
 	}
-	.now-local::before {
-		content: '';
-		position: absolute;
-		left: -3px;
-		top: -4px;
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--primary);
-		box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 22%, transparent);
+	.now {
+		left: 56px;
 	}
-	:global(.dark) .now,
-	:global(.dark) .now-local {
-		filter: drop-shadow(0 0 6px color-mix(in oklch, var(--primary) 70%, transparent));
-	}
-
-	/* ---- booking blocks (Luminous) ---- */
-	.bk {
-		position: absolute;
-		left: 7px;
-		right: 7px;
-		z-index: 1;
-		padding: 8px 11px;
-		border-radius: 12px;
-		overflow: hidden;
-		text-align: left;
-		cursor: pointer;
-		border: 1px solid color-mix(in oklch, var(--foreground) 5%, transparent);
-		transition:
-			transform 0.14s var(--ease),
-			box-shadow 0.14s var(--ease);
-	}
-	.bk:hover {
-		transform: translateY(-1px);
-	}
-	.bk.compact {
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		padding: 5px 10px;
-	}
-	.bk .accent {
+	.now-tag {
+		font: 500 0.78rem var(--font-mono);
+		background: #bb3713;
+		color: white;
 		position: absolute;
 		left: 0;
-		top: 0;
-		bottom: 0;
-		width: 4px;
+		top: -1px;
+		translate: 0 -50%;
+		padding: 2px 6px;
+		border-radius: 4px;
 	}
-	.bk .tm {
-		display: block;
-		font-family: var(--font-mono);
-		font-size: 10.5px;
-		font-weight: 500;
-		color: var(--muted-foreground);
-	}
-	.bk .op {
-		display: block;
-		margin-top: 1px;
-		font-size: 13px;
-		font-weight: 600;
-		letter-spacing: -0.01em;
-		color: var(--foreground);
-	}
-	.bk.compact .op {
-		white-space: nowrap;
+	.bk {
+		position: absolute;
+		left: 5px;
+		right: 5px;
+		z-index: 1;
+		border: 2px solid var(--card);
+		border-left: 3px solid var(--tone);
+		border-radius: 11px;
+		background: var(--paper);
+		color: var(--tone);
+		text-align: left;
 		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-	.bk .ft {
+		padding: 7px 10px;
 		display: flex;
-		align-items: center;
-		gap: 6px;
-		margin-top: 7px;
+		flex-direction: column;
+		gap: 2px;
+		transition: box-shadow 0.16s;
 	}
-	.bk .mav {
-		display: flex;
-		flex-shrink: 0;
-		align-items: center;
-		justify-content: center;
-		width: 19px;
-		height: 19px;
-		border-radius: 50%;
-		font-size: 9px;
-		font-weight: 600;
-		color: var(--muted-foreground);
-		background: color-mix(in oklch, var(--foreground) 12%, transparent);
+	.bk[draggable='true'] {
+		cursor: grab;
 	}
-	.bk .who {
-		font-size: 11px;
-		color: var(--muted-foreground);
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-	.bk .stp {
-		margin-left: auto;
-		flex-shrink: 0;
-		padding: 2px 7px;
-		border-radius: 999px;
-		font-size: 9.5px;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-	}
-	.bk.sel {
-		box-shadow: 0 0 0 2px var(--primary);
+	.bk:hover,
+	.bk.sel,
+	.bk:focus-visible {
+		box-shadow: inset 0 0 0 1.6px var(--tone);
+		z-index: 2;
 	}
 	.bk.drag {
-		opacity: 0.5;
+		opacity: 0.42;
 	}
-
-	.bk.SCHEDULED {
-		background: linear-gradient(
-			135deg,
-			color-mix(in oklch, var(--primary) 14%, var(--card)),
-			var(--card)
-		);
-		box-shadow: 0 6px 16px -10px color-mix(in oklch, var(--foreground) 40%, transparent);
+	.bk .tm {
+		font: 500 0.76rem/1.26 var(--font-mono);
+		white-space: nowrap;
+		flex-shrink: 0;
 	}
-	.bk.SCHEDULED .accent {
-		background: var(--primary);
+	.bk .op,
+	.who {
+		display: block;
+		max-width: 100%;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 	}
-	.bk.SCHEDULED .stp {
-		background: color-mix(in oklch, var(--primary) 18%, transparent);
-		color: color-mix(in oklch, var(--primary) 80%, black);
+	.bk .op {
+		font-weight: 600;
+		line-height: 1.28;
+		font-size: 0.95rem;
 	}
-	.bk.IN_PROGRESS {
-		background: linear-gradient(
-			135deg,
-			color-mix(in oklch, var(--status-progress) 16%, var(--card)),
-			var(--card)
-		);
-		box-shadow: 0 6px 16px -10px color-mix(in oklch, var(--status-progress) 40%, transparent);
+	.bk .ft {
+		margin-top: auto;
+		gap: 6px;
+		max-width: 100%;
+		width: 100%;
+		font-size: 0.8rem;
+		white-space: nowrap;
 	}
-	.bk.IN_PROGRESS .accent {
-		background: var(--status-progress);
+	.mav {
+		display: inline-grid;
+		place-items: center;
+		flex: none;
+		width: 21px;
+		height: 21px;
+		border-radius: 100%;
+		font-size: 0.69rem;
+		font-weight: 600;
+		background: color-mix(in srgb, var(--tone) 12%, transparent);
+	}
+	.bk .stp {
+		font-size: 0.72rem;
+		margin-left: auto;
+		text-transform: lowercase;
+		letter-spacing: 0;
+	}
+	.bk .stp::first-letter {
+		text-transform: uppercase;
 	}
 	.bk.IN_PROGRESS .stp {
-		background: color-mix(in oklch, var(--status-progress) 22%, transparent);
-		color: color-mix(in oklch, var(--status-progress) 70%, black);
+		color: var(--status-progress);
+		font-weight: 600;
 	}
-	.bk.COMPLETED {
-		background: linear-gradient(135deg, var(--muted), var(--card));
-	}
-	.bk.COMPLETED .accent {
-		background: var(--muted-foreground);
-	}
-	.bk.COMPLETED .op {
-		color: var(--muted-foreground);
-	}
-	.bk.COMPLETED .stp {
-		background: var(--muted);
-		color: var(--muted-foreground);
+	.bk.COMPLETED,
+	.bk.CANCELLED {
+		--paper: var(--muted);
+		--tone: var(--muted-foreground);
 	}
 	.bk.CANCELLED {
-		background: var(--muted);
-	}
-	.bk.CANCELLED .accent {
-		background: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
+		background-image: repeating-linear-gradient(120deg, transparent 0 7px, var(--border) 7px 8px);
 	}
 	.bk.CANCELLED .op {
-		color: var(--muted-foreground);
 		text-decoration: line-through;
 	}
-	.bk.CANCELLED .stp {
-		background: var(--muted);
-		color: var(--muted-foreground);
+	.bk.compact {
+		gap: 0;
+		justify-content: center;
+		padding: 1px 8px;
 	}
-
-	/* ---- booking blocks (Midnight override) ---- */
-	:global(.dark) .bk {
-		border-color: transparent;
-		backdrop-filter: blur(4px);
+	.bk.compact .op,
+	.week .op {
+		font-size: 0.84rem;
 	}
-	:global(.dark) .bk .accent {
-		display: none;
+	.bk.short {
+		flex-direction: row;
+		align-items: center;
+		justify-content: start;
+		gap: 7px;
 	}
-	:global(.dark) .bk .mav {
-		background: rgba(255, 255, 255, 0.12);
-		color: var(--foreground);
+	.bk.short .op {
+		font-size: 0.77rem;
 	}
-	:global(.dark) .bk.SCHEDULED {
-		background: color-mix(in oklch, var(--primary) 14%, transparent);
-		border-color: color-mix(in oklch, var(--primary) 50%, transparent);
-		box-shadow: 0 0 24px -6px color-mix(in oklch, var(--primary) 55%, transparent);
+	.week .bk {
+		inset-inline: 2px;
+		padding-inline: 6px;
 	}
-	:global(.dark) .bk.SCHEDULED .stp {
-		background: color-mix(in oklch, var(--primary) 22%, transparent);
-		color: color-mix(in oklch, var(--primary) 70%, white);
+	.week .bk .ft {
+		display: grid;
+		gap: 0;
 	}
-	:global(.dark) .bk.IN_PROGRESS {
-		background: color-mix(in oklch, var(--status-progress) 16%, transparent);
-		border-color: color-mix(in oklch, var(--status-progress) 55%, transparent);
-		box-shadow: 0 0 26px -6px color-mix(in oklch, var(--status-progress) 55%, transparent);
+	.week .bk .ft span {
+		margin-left: 0;
+		font-size: 0.75rem;
 	}
-	:global(.dark) .bk.IN_PROGRESS .stp {
-		background: color-mix(in oklch, var(--status-progress) 22%, transparent);
-		color: color-mix(in oklch, var(--status-progress) 75%, white);
-	}
-	:global(.dark) .bk.COMPLETED {
-		background: rgba(148, 163, 184, 0.12);
-		border-color: rgba(148, 163, 184, 0.32);
-	}
-	:global(.dark) .bk.CANCELLED {
-		background: rgba(148, 163, 184, 0.1);
-		border-color: rgba(148, 163, 184, 0.26);
-	}
-	:global(.dark) .bk.sel {
-		box-shadow:
-			0 0 0 2px var(--primary),
-			0 0 24px -4px color-mix(in oklch, var(--primary) 70%, transparent);
+	@media (max-width: 710px) {
+		.k-bar {
+			margin: 16px 0;
+		}
+		.views,
+		.jump {
+			width: 100%;
+			justify-content: space-between;
+			gap: 6px;
+		}
+		.views {
+			flex-direction: row-reverse;
+		}
+		.views [role='group'] button {
+			min-width: 60px;
+		}
+		.views select {
+			flex: 1;
+			max-width: 56%;
+		}
+		.jump :global(input) {
+			flex: 1;
+			width: 90px;
+			min-width: 0;
+			padding-inline: 5px;
+			font-size: 0.84rem;
+		}
+		.jump :global(button) {
+			padding-inline: 0.6rem;
+			font-size: 0.8rem;
+		}
+		.board-scroll {
+			max-height: max(330px, calc(100svh - 318px));
+		}
+		.k-heading p {
+			font-size: 0.84rem;
+		}
+		.k-heading h1 {
+			font-size: 1.9rem;
+		}
+		.k-heading {
+			align-items: start;
+			display: grid;
+			grid-template-columns: 1fr auto;
+			gap: 6px;
+		}
+		.cta :global(button) {
+			font-size: 0.84rem;
+			padding-inline: 0.7rem;
+			min-height: 40px;
+		}
+		.k-heading p {
+			max-width: 50vw;
+		}
+		.col-h {
+			padding-inline: 10px 58px;
+		}
+		.col-h img {
+			width: 52px;
+			top: 5px;
+		}
 	}
 </style>

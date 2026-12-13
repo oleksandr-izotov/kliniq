@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Fingerprint from '@lucide/svelte/icons/fingerprint';
 	import { onMount } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -164,6 +165,7 @@
 					onclick={onPasskey}
 					disabled={submitting || passkeySubmitting}
 				>
+					<Fingerprint />
 					{passkeySubmitting ? 'Waiting for prompt…' : 'Sign in with a passkey'}
 				</Button>
 			{/if}
