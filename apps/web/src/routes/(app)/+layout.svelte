@@ -1,4 +1,9 @@
 <script lang="ts">
+	import Brand from '$lib/components/Brand.svelte';
+	import Menu from '@lucide/svelte/icons/menu';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Users from '@lucide/svelte/icons/users';
+	import Mail from '@lucide/svelte/icons/mail';
 	import { page } from '$app/state';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
@@ -26,6 +31,8 @@
 			{ href: '/', label: 'Dashboard', icon: LayoutDashboardIcon, show: true },
 			{ href: '/schedule', label: 'Schedule', icon: CalendarDaysIcon, show: true },
 			{ href: '/operating-rooms', label: 'Operating rooms', icon: DoorOpenIcon, show: isManager },
+			{ href: '/admin/users', label: 'Users', icon: Users, show: isAdmin },
+			{ href: '/admin/invitations', label: 'Invitations', icon: Mail, show: isAdmin },
 			{ href: '/admin/audit', label: 'Audit log', icon: ScrollTextIcon, show: isAdmin },
 			{ href: '/settings/profile', label: 'Settings', icon: SettingsIcon, show: true }
 		].filter((i) => i.show)
@@ -33,7 +40,7 @@
 
 	function isActive(href: string): boolean {
 		if (href === '/') return page.url.pathname === '/';
-		// Settings groups all of /settings/* and (for admins) /admin/* under their item.
+		// Settings groups all of /settings/* under their item.
 		if (href === '/settings/profile') return page.url.pathname.startsWith('/settings');
 		if (href === '/admin/audit') return page.url.pathname === '/admin/audit';
 		return page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
@@ -48,6 +55,7 @@
 			.join('') || data.user.email[0]?.toUpperCase()
 	);
 
+	let mobile: HTMLDialogElement;
 	let collapsed = $state(false);
 	let signingOut = $state(false);
 
@@ -67,110 +75,312 @@
 	}
 </script>
 
-<div class="relative flex min-h-screen overflow-hidden bg-background text-foreground">
-	<!-- Ambient emerald aurora behind everything -->
-	<div class="aurora" aria-hidden="true"></div>
-
-	<!-- Collapsible glass sidebar -->
-	<aside
-		class="glass relative z-20 flex shrink-0 flex-col overflow-hidden border-y-0 border-l-0 transition-[width,padding] duration-300 ease-[cubic-bezier(0.2,0.7,0.3,1)] {collapsed
-			? 'w-0 border-r-0 px-0'
-			: 'w-[236px] px-4 py-[22px]'}"
-		style="border-color: var(--sidebar-glass-border, var(--glass-border));"
-	>
-		<div
-			class="flex flex-col gap-1 transition-opacity duration-150 {collapsed
-				? 'pointer-events-none opacity-0'
-				: 'opacity-100'}"
+<svelte:window
+	onkeydown={(e) => {
+		if (e.key === 'Escape') mobile?.close();
+	}}
+/>
+{#snippet navigation()}
+	<div class="rail-head">
+		<Brand href="/" /><button
+			class="fold"
+			aria-label="Collapse sidebar"
+			title="Collapse sidebar"
+			onclick={() => {
+				if (mobile?.open) mobile.close();
+				else collapsed = true;
+			}}><PanelLeftCloseIcon size={18} /></button
 		>
-			<!-- Brand lockup + collapse -->
-			<div class="flex items-center gap-2.5 px-1 pb-5">
-				<img src="/brand/kliniq-icon.svg" alt="" class="brand-glow size-[34px] rounded-[9px]" />
-				<b class="text-[19px] font-bold tracking-[-0.03em]">Kliniq</b>
-				<button
-					type="button"
-					onclick={() => (collapsed = true)}
-					aria-label="Collapse sidebar"
-					class="ml-auto grid size-[30px] place-items-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
-				>
-					<PanelLeftCloseIcon class="size-4" />
-				</button>
-			</div>
-
-			<!-- Primary nav -->
-			<nav class="flex flex-col gap-0.5" aria-label="Primary">
-				{#each nav as item (item.href)}
-					{@const Icon = item.icon}
+	</div>
+	<nav aria-label="Primary">
+		{#each nav as item (item.href)}
+			{@const Icon = item.icon}
+			{#if item.href === '/admin/users' || item.href === '/settings/profile'}<hr />{/if}
+			<a
+				href={item.href}
+				title={item.label}
+				aria-label={item.label}
+				aria-current={isActive(item.href) ? 'page' : undefined}
+				onclick={() => mobile?.close()}><Icon size={19} /><span>{item.label}</span></a
+			>
+		{/each}
+	</nav>
+	<div class="rail-end">
+		<a href="/welcome" class="site-link" onclick={() => mobile?.close()}>Kliniq overview</a>
+		<div class="user">
+			<strong>{initials}</strong>
+			<div><b>{data.user.displayName}</b><small>{data.user.role.toLowerCase()}</small></div>
+			<button aria-label="Sign out" title="Sign out" onclick={logout} disabled={signingOut}
+				><LogOutIcon size={17} /></button
+			>
+		</div>
+	</div>
+{/snippet}
+<div class="studio" class:collapsed>
+	<aside class="rail">
+		{#if collapsed}
+			<button
+				class="expand"
+				onclick={() => (collapsed = false)}
+				aria-label="Open sidebar"
+				title="Open sidebar"><PanelLeftOpenIcon size={21} /></button
+			>
+			<nav aria-label="Primary">
+				{#each nav as item (item.href)}{@const Icon = item.icon}
 					<a
 						href={item.href}
-						class="nav-item"
-						aria-current={isActive(item.href) ? 'page' : undefined}
+						title={item.label}
+						aria-label={item.label}
+						aria-current={isActive(item.href) ? 'page' : undefined}><Icon size={19} /></a
 					>
-						<Icon class="size-[17px]" />
-						{item.label}
-					</a>
 				{/each}
 			</nav>
-		</div>
-
-		<!-- Footer: theme toggle + user box -->
-		<div
-			class="mt-auto flex flex-col gap-3 transition-opacity duration-150 {collapsed
-				? 'pointer-events-none opacity-0'
-				: 'opacity-100'}"
-		>
-			<div class="flex items-center justify-between px-1">
-				<span class="text-xs text-muted-foreground">Theme</span>
-				<ModeToggle />
-			</div>
-			<div
-				class="flex items-center gap-2.5 rounded-xl border border-border bg-foreground/[0.04] p-2.5"
+			<button
+				class="expand mt-auto"
+				onclick={logout}
+				disabled={signingOut}
+				title="Sign out"
+				aria-label="Sign out"><LogOutIcon size={18} /></button
 			>
-				<div
-					class="grid size-[34px] shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary/70 to-primary text-[13px] font-bold text-primary-foreground"
+		{:else}{@render navigation()}{/if}
+	</aside>
+	<dialog bind:this={mobile} aria-label="Workspace navigation" class="rail drawer">
+		{@render navigation()}
+	</dialog>
+	<div class="area">
+		<div class="mast">
+			<button class="open" onclick={() => mobile.showModal()} aria-label="Open sidebar"
+				><Menu size={23} /></button
+			>
+			<div class="mobile-brand"><Brand href="/" /></div>
+			<span class="crumb"
+				><span>Workspace</span><ChevronRight size={14} />{nav.find((item) => isActive(item.href))
+					?.label ?? 'Kliniq'}</span
+			>
+			<div class="mast-right">
+				<ModeToggle /><a
+					href="/settings/profile"
+					class="avatar"
+					title={data.user.displayName}
+					aria-label="My profile">{initials}</a
 				>
-					{initials}
-				</div>
-				<div class="min-w-0 flex-1">
-					<div class="truncate text-[13px] leading-tight font-semibold">
-						{data.user.displayName}
-					</div>
-					<div class="truncate text-[11px] leading-tight text-muted-foreground capitalize">
-						{data.user.role.toLowerCase()}
-					</div>
-				</div>
-				<button
-					type="button"
-					onclick={logout}
-					disabled={signingOut}
-					aria-label="Sign out"
-					title="Sign out"
-					class="grid size-[30px] shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground disabled:opacity-50"
-				>
-					<LogOutIcon class="size-4" />
-				</button>
 			</div>
 		</div>
-	</aside>
-
-	<!-- Re-open button (only when collapsed) -->
-	{#if collapsed}
-		<button
-			type="button"
-			onclick={() => (collapsed = false)}
-			aria-label="Open sidebar"
-			class="glass fixed top-[22px] left-[18px] z-30 grid size-[38px] place-items-center rounded-[10px] text-muted-foreground transition-colors hover:text-foreground"
-		>
-			<PanelLeftOpenIcon class="size-[18px]" />
-		</button>
-	{/if}
-
-	<!-- Main content -->
-	<main
-		class="relative z-10 min-w-0 flex-1 overflow-x-hidden p-4 transition-[padding] duration-300 sm:p-6 {collapsed
-			? 'pl-[70px] sm:pl-[70px]'
-			: ''}"
-	>
-		{@render children()}
-	</main>
+		<main class="k-main">
+			<div class="enter">{@render children()}</div>
+		</main>
+	</div>
 </div>
+
+<style>
+	.studio {
+		display: grid;
+		grid-template-columns: 235px minmax(0, 1fr);
+		min-height: 100svh;
+	}
+	.studio.collapsed {
+		grid-template-columns: 74px minmax(0, 1fr);
+	}
+	.area {
+		min-width: 0;
+	}
+	.rail {
+		display: flex;
+		flex-direction: column;
+		background: var(--card);
+		border-right: 1px solid var(--border);
+		height: 100dvh;
+		position: sticky;
+		top: 0;
+		padding: 0 15px 20px;
+		overflow: auto;
+		scrollbar-width: thin;
+	}
+	.drawer {
+		margin: 0;
+		width: min(296px, 92vw);
+		position: fixed;
+		max-height: 100dvh;
+		z-index: 60;
+		border: 0;
+		border-radius: 0 18px 18px 0;
+	}
+	.drawer:not([open]) {
+		display: none;
+	}
+	.rail-head,
+	.mast,
+	.crumb,
+	.user,
+	.mast-right,
+	nav a {
+		display: flex;
+		align-items: center;
+	}
+	.rail-head,
+	.mast {
+		height: 74px;
+		flex-shrink: 0;
+		justify-content: space-between;
+	}
+	.rail-head {
+		padding-inline: 9px 0;
+	}
+	.rail :global(.k-brand) {
+		font-size: 1.55rem;
+	}
+	.mast {
+		border-bottom: 1px solid var(--border);
+		padding-inline: clamp(22px, 3vw, 68px);
+		background: var(--card);
+		gap: 14px;
+	}
+	.crumb {
+		gap: 10px;
+		font-size: 0.88rem;
+		font-weight: 500;
+	}
+	.crumb span,
+	.crumb :global(svg) {
+		color: var(--muted-foreground);
+	}
+	.mast-right {
+		gap: 18px;
+		margin-left: auto;
+	}
+	.mast-right :global(button) {
+		border: 0;
+		box-shadow: none;
+		background: var(--muted);
+	}
+	.user strong,
+	.avatar {
+		display: grid;
+		place-items: center;
+		width: 37px;
+		height: 37px;
+		border-radius: 50%;
+		background: var(--accent);
+		color: var(--accent-foreground);
+		font-size: 0.875rem;
+		font-weight: 600;
+		flex-shrink: 0;
+	}
+	.avatar:hover {
+		box-shadow: 0 0 0 2px var(--primary);
+	}
+	button {
+		display: grid;
+		place-items: center;
+		border-radius: 10px;
+		width: 36px;
+		height: 36px;
+		flex-shrink: 0;
+		color: var(--muted-foreground);
+	}
+	button:hover,
+	nav a:hover {
+		color: var(--foreground);
+		background: var(--muted);
+	}
+	button.expand {
+		align-self: center;
+		margin-block: 19px;
+	}
+	button.expand:last-child {
+		margin-top: auto;
+		margin-bottom: 0;
+	}
+	nav {
+		display: grid;
+		gap: 4px;
+		padding-block: 22px;
+	}
+	nav a {
+		min-height: 44px;
+		gap: 12px;
+		padding: 0 12px;
+		color: var(--muted-foreground);
+		font-size: 0.91rem;
+		letter-spacing: -0.02em;
+		border-radius: 10px;
+		font-weight: 500;
+		transition: background 0.16s;
+	}
+	nav a[aria-current='page'] {
+		color: var(--accent-foreground);
+		background: var(--accent);
+	}
+	hr {
+		margin: 12px 9px;
+	}
+	.rail-end {
+		margin-top: auto;
+		display: grid;
+		gap: 14px;
+	}
+	.site-link {
+		font-size: 0.845rem;
+		color: var(--muted-foreground);
+		padding-inline: 9px;
+	}
+	.site-link:hover {
+		color: var(--primary);
+	}
+	.user {
+		border-top: 1px solid var(--border);
+		padding: 19px 0 0 6px;
+		gap: 10px;
+	}
+	.user div {
+		min-width: 0;
+		flex: 1;
+	}
+	.user b {
+		display: block;
+		font-size: 0.85rem;
+		font-weight: 600;
+		text-overflow: ellipsis;
+		overflow: hidden;
+		white-space: nowrap;
+	}
+	.user small {
+		font-size: 0.8rem;
+		color: var(--muted-foreground);
+		text-transform: capitalize;
+	}
+	.open,
+	.mobile-brand {
+		display: none;
+	}
+	.enter > :global(:first-child) {
+		animation: k-enter 0.26s var(--ease);
+	}
+	@media (max-width: 1020px) {
+		.studio,
+		.studio.collapsed {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		aside.rail,
+		.crumb {
+			display: none;
+		}
+		.open,
+		.mobile-brand {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+		}
+		.mobile-brand :global(.k-brand) {
+			font-size: 1.4rem;
+		}
+		.mast {
+			height: 64px;
+			gap: 8px;
+			padding: 0 16px 0 9px;
+		}
+		.mast-right {
+			gap: 11px;
+		}
+	}
+</style>

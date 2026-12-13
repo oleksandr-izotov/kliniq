@@ -145,6 +145,12 @@
 >
 	<form class="space-y-5 p-6" onsubmit={(e) => e.preventDefault()}>
 		<header class="space-y-1">
+			<div aria-hidden="true" class="mb-5 flex gap-1">
+				{#each [1, 2, 3] as item (item)}<span
+						class="h-1 grow rounded-full"
+						style:background={item <= step ? 'var(--primary)' : 'var(--border)'}
+					></span>{/each}
+			</div>
 			<p class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
 				Step {step} of 3
 			</p>

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import * as Card from '$lib/components/ui/card';
+	import { surgeonTone } from '$lib/util/visual';
 	import { Button } from '$lib/components/ui/button';
 	import { clinicApi, type ClinicSettingsDto } from '$lib/api/clinic';
 	import { operatingRoomsApi, type OperatingRoomDto } from '$lib/api/operatingRooms';
@@ -14,16 +14,12 @@
 	} from '$lib/util/datetime';
 	import OnboardingWizard from '$lib/components/onboarding/OnboardingWizard.svelte';
 	import DoorOpenIcon from '@lucide/svelte/icons/door-open';
-	import CalendarCheckIcon from '@lucide/svelte/icons/calendar-check';
-	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
 	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
 	import UserIcon from '@lucide/svelte/icons/user';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import Building2Icon from '@lucide/svelte/icons/building-2';
 	import UsersIcon from '@lucide/svelte/icons/users';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -194,160 +190,460 @@
 			}
 		].filter((t) => t.show)
 	);
+	const from = $derived(clinicSettings ? timeStringToMinutes(clinicSettings.workingHoursStart) : 0);
+	const span = $derived(
+		clinicSettings ? Math.max(1, timeStringToMinutes(clinicSettings.workingHoursEnd) - from) : 1
+	);
+	const dayLabel = $derived(
+		clinicSettings
+			? new Intl.DateTimeFormat('en-GB', {
+					weekday: 'long',
+					day: 'numeric',
+					month: 'long',
+					timeZone: clinicSettings.timezone
+				}).format(new Date())
+			: ''
+	);
 </script>
 
 <svelte:head>
 	<title>Kliniq</title>
 </svelte:head>
-
-<div class="contents">
-	<div class="mx-auto w-full max-w-4xl space-y-6">
-		<header class="flex flex-wrap items-end justify-between gap-3">
-			<div class="space-y-1">
-				<h1 class="t-h1">Welcome back, {data.user.displayName}</h1>
-				<p class="text-sm text-muted-foreground">
-					{data.user.email}
-					<span
-						class="ml-2 inline-flex items-center rounded-full border px-2 py-0.5 text-xs tracking-wide uppercase {roleBadge(
-							data.user.role
-						)}"
-					>
-						{data.user.role.toLowerCase()}
-					</span>
-				</p>
-			</div>
-			<Button href="/schedule" class="cta-gradient gap-1.5">
-				<PlusIcon class="size-4" /> New booking
-			</Button>
-		</header>
-
-		<!-- Stat cards -->
-		<section class="grid gap-4 sm:grid-cols-3">
-			<Card.Root class="transition-colors hover:ring-primary/40">
-				<Card.Content class="flex items-center justify-between gap-3 px-5">
-					<div>
-						<div class="text-xs font-medium text-muted-foreground">Operating rooms</div>
-						<div class="mt-0.5 text-[28px] font-bold tracking-[-0.02em]">
-							{#if loaded}{activeRooms}{:else}<span class="text-muted-foreground/40">—</span>{/if}
-						</div>
-						<div class="mt-0.5 text-[11.5px] text-muted-foreground">
-							{activeRooms} active · {maintenanceRooms} maintenance
-						</div>
-					</div>
-					<div
-						class="grid size-[42px] shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"
-					>
-						<DoorOpenIcon class="size-5" />
-					</div>
-				</Card.Content>
-			</Card.Root>
-
-			<Card.Root class="transition-colors hover:ring-primary/40">
-				<Card.Content class="flex items-center justify-between gap-3 px-5">
-					<div>
-						<div class="text-xs font-medium text-muted-foreground">Bookings today</div>
-						<div class="mt-0.5 text-[28px] font-bold tracking-[-0.02em]">
-							{#if loaded}{todayBookings.length}{:else}<span class="text-muted-foreground/40"
-									>—</span
-								>{/if}
-						</div>
-						<div class="mt-0.5 text-[11.5px] text-muted-foreground">{inProgress} in progress</div>
-					</div>
-					<div
-						class="grid size-[42px] shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"
-					>
-						<CalendarCheckIcon class="size-5" />
-					</div>
-				</Card.Content>
-			</Card.Root>
-
-			<Card.Root class="transition-colors hover:ring-primary/40">
-				<Card.Content class="flex items-center justify-between gap-3 px-5">
-					<div>
-						<div class="text-xs font-medium text-muted-foreground">Utilisation</div>
-						<div class="mt-0.5 text-[28px] font-bold tracking-[-0.02em]">
-							{#if loaded}{utilisation}%{:else}<span class="text-muted-foreground/40">—</span>{/if}
-						</div>
-						<div class="mt-0.5 text-[11.5px] text-muted-foreground">of active-room hours today</div>
-					</div>
-					<div
-						class="grid size-[42px] shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"
-					>
-						<ActivityIcon class="size-5" />
-					</div>
-				</Card.Content>
-			</Card.Root>
-		</section>
-
-		<!-- Quick tiles -->
-		<section class="grid gap-4 sm:grid-cols-2">
-			{#each tiles as tile (tile.testid)}
-				{@const Icon = tile.icon}
-				<a
-					href={tile.href}
-					data-testid={tile.testid}
-					class="group glass flex flex-col rounded-2xl p-5 transition-colors hover:border-primary/40"
+<div class="dash">
+	<header>
+		<div>
+			<h1 class="t-h1">Welcome back, {data.user.displayName}</h1>
+			<div class="identity">
+				<span>{data.user.email}</span><b class={roleBadge(data.user.role)}
+					>{data.user.role.toLowerCase()}</b
 				>
-					<div class="mb-3 flex items-center gap-2.5">
-						<div class="grid size-9 place-items-center rounded-xl bg-primary/15 text-primary">
-							<Icon class="size-[18px]" />
-						</div>
-						<h2 class="font-semibold">{tile.title}</h2>
+			</div>
+		</div>
+		<Button href="/schedule" class="cta-gradient"><CalendarDaysIcon /> Open schedule</Button>
+	</header>
+	<section class="summary">
+		<div class="numbers">
+			<div class="stamp">
+				<span>{clinicSettings?.name ?? 'Clinic'}</span><small
+					>{clinicSettings?.timezone ?? ''}</small
+				>
+			</div>
+			<h2>{dayLabel || 'Today'}</h2>
+			<div class="metrics">
+				<div><b>{today ? todayBookings.length : '—'}</b>Bookings today</div>
+				<div><b>{today ? inProgress : '—'}</b>In progress</div>
+				<div><b>{today ? utilisation + '%' : '—'}</b>Utilisation</div>
+			</div>
+		</div>
+		<img src="/kliniq/room-1.webp" alt="" width="620" height="620" />
+	</section>
+	<div class="columns">
+		<section>
+			<div class="section-title">
+				<h2>Room activity</h2>
+				<p>{loaded ? activeRooms : '—'} active · {maintenanceRooms} maintenance</p>
+			</div>
+			{#if today && clinicSettings && today.operatingRooms.length}
+				{@const tz = today.timezone}
+				<div class="track-list">
+					<div class="scale">
+						{#each [0, 0.25, 0.5, 0.75, 1] as progress (progress)}
+							{@const at = Math.round(from + span * progress)}
+							<small
+								>{String(Math.floor(at / 60)).padStart(2, '0')}:{String(at % 60).padStart(
+									2,
+									'0'
+								)}</small
+							>
+						{/each}
 					</div>
-					<p class="text-sm text-muted-foreground">{tile.copy}</p>
-					<span class="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary">
-						{tile.cta}
-						<ArrowRightIcon class="size-3.5 transition-transform group-hover:translate-x-0.5" />
-					</span>
+					{#each today.operatingRooms as room (room.id)}
+						<div class="plot">
+							<strong title={room.name}>{room.code}</strong>
+							<div class="track">
+								{#each room.bookings.filter((b) => b.status !== 'CANCELLED') as b (b.id)}
+									{@const start = Math.max(0, localMinutesOfDay(b.startsAt, tz) - from)}
+									{@const end = Math.min(span, localMinutesOfDay(b.endsAt, tz) - from)}
+									<a
+										href={'/schedule#booking-' + encodeURIComponent(b.id)}
+										aria-label={room.code +
+											' · ' +
+											b.opType +
+											' · ' +
+											formatLocalTime(b.startsAt, tz)}
+										title={b.opType +
+											' · ' +
+											formatLocalTime(b.startsAt, tz) +
+											'–' +
+											formatLocalTime(b.endsAt, tz)}
+										data-tone={surgeonTone(b.surgeonId)}
+										style:left={(start / span) * 100 + '%'}
+										style:width={(Math.max(0, end - start) / span) * 100 + '%'}
+									></a>
+								{/each}
+							</div>
+						</div>
+					{/each}
+				</div>
+			{:else}<p class="placeholder">
+					{!loaded
+						? 'Loading…'
+						: today
+							? 'No rooms on the schedule.'
+							: 'Room activity unavailable.'}
+				</p>{/if}
+			<div class="section-title">
+				<h2>Up next</h2>
+				<a href="/schedule">Full schedule</a>
+			</div>
+			{#each upNext as { b, code } (b.id)}
+				<a
+					class="item"
+					href={'/schedule#booking-' + encodeURIComponent(b.id)}
+					data-tone={surgeonTone(b.surgeonId)}
+				>
+					<time
+						>{#if today}{formatLocalTime(b.startsAt, today.timezone)}–{formatLocalTime(
+								b.endsAt,
+								today.timezone
+							)}{/if}</time
+					>
+					<div>
+						<strong>{b.opType}</strong>
+						<p>{surgeonName(b.surgeonId)}</p>
+					</div>
+					<b>{code}</b>
 				</a>
+			{:else}
+				<p class="placeholder">
+					{!loaded ? 'Loading…' : today ? 'No pending bookings today.' : 'Schedule unavailable.'}
+				</p>
 			{/each}
 		</section>
-
-		<!-- Up next agenda -->
-		<Card.Root>
-			<Card.Header class="px-5">
-				<Card.Title class="text-base">Up next today</Card.Title>
-			</Card.Header>
-			<Card.Content class="px-5">
-				{#if !loaded}
-					<p class="text-sm text-muted-foreground">Loading…</p>
-				{:else if upNext.length === 0}
-					<p class="text-sm text-muted-foreground">
-						Nothing scheduled for the rest of today.
-						<a href="/schedule" class="font-medium text-primary hover:underline"
-							>Open the schedule →</a
-						>
-					</p>
-				{:else}
-					<ul class="divide-y divide-border">
-						{#each upNext as { b, code } (b.id)}
-							<li class="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-								<span class="t-mono w-28 shrink-0 text-xs text-muted-foreground">
-									{#if today}{formatLocalTime(b.startsAt, today.timezone)}–{formatLocalTime(
-											b.endsAt,
-											today.timezone
-										)}{/if}
-								</span>
-								<div class="min-w-0 flex-1">
-									<div class="truncate text-sm font-medium">{b.opType}</div>
-									<div class="truncate text-xs text-muted-foreground">
-										{surgeonName(b.surgeonId)}
-									</div>
-								</div>
-								<span
-									class="t-mono shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-								>
-									{code}
-								</span>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-			</Card.Content>
-		</Card.Root>
+		<section>
+			<div class="section-title"><h2>Quick access</h2></div>
+			<div class="links">
+				{#each tiles as tile (tile.href)}
+					{@const Icon = tile.icon}
+					<a data-testid={tile.testid} href={tile.href} title={tile.copy}
+						><Icon size={18} />{tile.title === 'Security' ? 'Security settings' : tile.title}</a
+					>
+				{/each}
+			</div>
+		</section>
 	</div>
 </div>
-
 {#if clinicSettings && isAdmin}
 	<OnboardingWizard open={wizardOpen} initialSettings={clinicSettings} onDone={onWizardDone} />
 {/if}
+
+<style>
+	.dash {
+		max-width: 1270px;
+		margin: auto;
+	}
+	header,
+	.section-title,
+	.stamp,
+	.identity,
+	.metrics,
+	.item,
+	.links a,
+	.scale {
+		display: flex;
+		align-items: center;
+	}
+	header,
+	.section-title {
+		justify-content: space-between;
+		gap: 14px;
+		flex-wrap: wrap;
+	}
+	.identity {
+		gap: 12px;
+		color: var(--muted-foreground);
+		font-size: 0.92rem;
+		margin-top: 8px;
+		flex-wrap: wrap;
+	}
+	.identity b {
+		border-radius: 8px;
+		padding: 3px 8px;
+		font-size: 0.78rem;
+		text-transform: capitalize;
+		font-weight: 500;
+	}
+	header :global(a) {
+		min-height: 44px;
+	}
+	.summary {
+		position: relative;
+		overflow: hidden;
+		background:
+			radial-gradient(ellipse at 86% 67%, #245951, transparent 58%),
+			linear-gradient(112deg, #0c2123, #0a1a1c);
+		color: #f4fffb;
+		--foreground: #f4fffb;
+		--muted-foreground: #b6d2cf;
+		--accent-foreground: #8bf3da;
+		--grid: #91e6d639;
+		border-radius: 24px;
+		margin-top: 28px;
+		display: grid;
+		grid-template-columns: 1fr 34%;
+		align-items: center;
+		isolation: isolate;
+	}
+	.summary:before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		background-image:
+			linear-gradient(var(--grid) 1px, transparent 1px),
+			linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+		background-size: 35px 35px;
+		mask-image: linear-gradient(100deg, transparent 40%, black);
+		opacity: 0.62;
+		z-index: -1;
+	}
+	.numbers {
+		padding: clamp(24px, 2.4vw, 48px);
+	}
+	.stamp {
+		gap: 15px;
+		flex-wrap: wrap;
+		color: var(--accent-foreground);
+		font-size: 0.96rem;
+		font-weight: 600;
+	}
+	.stamp small {
+		font: 400 0.78rem var(--font-mono);
+	}
+	.summary h2 {
+		font-size: clamp(2rem, 3vw, 3.8rem);
+		margin-top: 8px;
+		letter-spacing: -0.05em;
+	}
+	.summary img {
+		width: 100%;
+		height: 100%;
+		position: absolute;
+		top: 0;
+		right: 0;
+		max-width: 38%;
+		object-fit: contain;
+		scale: 1.16;
+		filter: drop-shadow(3px 14px 14px #18376c26);
+		animation: place 0.75s var(--ease);
+	}
+	@keyframes place {
+		from {
+			transform: translateY(-13px);
+		}
+	}
+	.metrics {
+		margin-top: 36px;
+		font-size: 0.9rem;
+		gap: clamp(20px, 4.2vw, 86px);
+		color: var(--muted-foreground);
+	}
+	.metrics b {
+		display: block;
+		font: 700 clamp(1.75rem, 2.2vw, 2.9rem) var(--font-display);
+		letter-spacing: -0.05em;
+		color: var(--foreground);
+	}
+	.columns {
+		display: grid;
+		grid-template-columns: minmax(0, 1.95fr) minmax(228px, 1fr);
+		gap: clamp(24px, 3.2vw, 84px);
+	}
+	.section-title {
+		margin: 31px 0 16px;
+	}
+	.section-title h2 {
+		font-size: 1.38rem;
+	}
+	.section-title p,
+	.section-title a {
+		font-size: 0.84rem;
+		color: var(--muted-foreground);
+	}
+	.section-title a {
+		color: var(--primary);
+	}
+	.track-list,
+	.links,
+	.placeholder {
+		background: var(--card);
+		border-radius: 16px;
+		border: 1px solid var(--border);
+		padding: 16px 21px;
+	}
+	.placeholder {
+		font-size: 0.94rem;
+		color: var(--muted-foreground);
+	}
+	.scale {
+		margin-left: 64px;
+		justify-content: space-between;
+	}
+	.scale small,
+	.plot strong,
+	.item time,
+	.item b {
+		font: 500 0.78rem var(--font-mono);
+	}
+	.scale small {
+		color: var(--muted-foreground);
+	}
+	.plot {
+		display: grid;
+		grid-template-columns: 64px minmax(0, 1fr);
+		align-items: center;
+		margin-top: 12px;
+	}
+	.plot strong {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		padding-right: 6px;
+	}
+	.track {
+		height: 27px;
+		border-radius: 6px;
+		overflow: hidden;
+		background: repeating-linear-gradient(90deg, var(--border) 0 1px, var(--muted) 1px 5%);
+		position: relative;
+	}
+	.track a {
+		position: absolute;
+		height: 100%;
+		background: var(--tone);
+		border-radius: 5px;
+		border-right: 2px solid var(--card);
+		opacity: 0.82;
+	}
+	.track a:hover,
+	.track a:focus-visible {
+		opacity: 1;
+		outline-offset: -3px;
+	}
+	.item {
+		border-top: 1px solid var(--border);
+		padding: 15px 0;
+		gap: 20px;
+		line-height: 1.4;
+		font-size: 0.95rem;
+	}
+	.item time,
+	.item b {
+		color: var(--tone);
+		padding: 0.43rem 0.62rem;
+		background: var(--paper);
+		border-radius: 7px;
+		white-space: nowrap;
+	}
+	.item b {
+		margin-left: auto;
+		background: var(--muted);
+		color: var(--muted-foreground);
+		max-width: 26%;
+		text-overflow: ellipsis;
+		overflow: hidden;
+	}
+	.item strong {
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+	.item p {
+		font-size: 0.87rem;
+		color: var(--muted-foreground);
+	}
+	.links {
+		padding: 6px 18px;
+	}
+	.links a {
+		padding: 15px 0;
+		gap: 13px;
+		font-size: 0.95rem;
+		font-weight: 500;
+	}
+	.links a + a {
+		border-top: 1px solid var(--border);
+	}
+	.links :global(svg) {
+		color: var(--primary);
+	}
+	.links a:hover,
+	.item:hover {
+		color: var(--primary);
+	}
+	@media (max-width: 820px) {
+		.columns {
+			display: block;
+		}
+		.summary {
+			grid-template-columns: 1fr;
+		}
+		.summary img {
+			width: 30%;
+			top: -12%;
+			scale: 1.07;
+		}
+		.metrics {
+			gap: 6.5vw;
+		}
+		.stamp {
+			gap: 6px;
+			flex-direction: column;
+			align-items: flex-start;
+		}
+	}
+	@media (max-width: 600px) {
+		.summary {
+			margin-top: 19px;
+			border-radius: 16px;
+		}
+		.summary img {
+			max-width: none;
+			width: 38%;
+			top: -16%;
+			right: -2%;
+		}
+		.stamp,
+		.summary h2 {
+			max-width: 65%;
+		}
+		.summary h2 {
+			font-size: 1.63rem;
+		}
+		.numbers {
+			padding: 19px;
+		}
+		.metrics {
+			justify-content: space-between;
+			font-size: 0.8rem;
+			margin-top: 18px;
+			gap: 8px;
+		}
+		.item {
+			gap: 9px;
+			font-size: 0.9rem;
+		}
+		.item time,
+		.item b {
+			padding: 5px;
+			font-size: 0.71rem;
+		}
+		.track-list {
+			padding: 13px;
+		}
+		.scale small {
+			font-size: 0.66rem;
+		}
+		.scale small:nth-child(2n) {
+			display: none;
+		}
+	}
+</style>

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { surgeonTone } from '$lib/util/visual';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '$lib/components/ui/button';
 	import { ApiError_ } from '$lib/auth/api';
@@ -20,6 +22,7 @@
 
 	let { booking, timezone, rooms, surgeons, onClose, onEdit, onChanged }: Props = $props();
 
+	let issue = $state('');
 	let acting = $state<null | 'cancel' | 'start' | 'complete'>(null);
 
 	const room = $derived(rooms.find((r) => r.id === booking.operatingRoomId));
@@ -39,6 +42,7 @@
 			);
 			if (!ok) return;
 		}
+		issue = '';
 		acting = action;
 		try {
 			let saved: BookingDto;
@@ -54,7 +58,7 @@
 						: 'Booking completed.'
 			);
 		} catch (e) {
-			toast.error(describe(e));
+			issue = describe(e);
 		} finally {
 			acting = null;
 		}
@@ -84,156 +88,178 @@
 				return 'bg-muted text-muted-foreground border-border';
 		}
 	}
+	let drawer: HTMLDialogElement;
+	onMount(() => {
+		const modal = drawer;
+		modal.showModal();
+		return () => modal.close();
+	});
 </script>
 
-<div class="scrim" onclick={onClose} aria-hidden="true"></div>
-<aside class="panel" aria-label="Booking details">
-	<header class="mb-5 flex items-start justify-between gap-3">
-		<div class="space-y-1.5">
-			<h2 class="text-[17px] font-semibold">Booking</h2>
-			<span
-				class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs tracking-wide uppercase {statusBadgeClass(
-					booking.status
-				)}"
-			>
-				{booking.status.replace('_', ' ').toLowerCase()}
-			</span>
-		</div>
-		<Button variant="outline" size="sm" onclick={onClose} aria-label="Close panel">Close</Button>
-	</header>
-
-	<!-- Surgeon hero -->
-	<div
-		class="mb-5 flex items-center gap-3 rounded-2xl border border-border bg-foreground/[0.03] p-3"
-	>
-		<div
-			class="grid size-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary/70 to-primary text-sm font-bold text-primary-foreground"
-		>
-			{#if surgeon}{surgeon.displayName
-					.split(/\s+/)
-					.filter(Boolean)
-					.slice(0, 2)
-					.map((p) => p[0]?.toUpperCase() ?? '')
-					.join('')}{:else}?{/if}
-		</div>
-		<div class="min-w-0">
-			<div class="truncate text-sm font-semibold">
-				{surgeon ? surgeon.displayName : 'Unknown surgeon'}
-			</div>
-			{#if surgeon}
-				<div class="text-xs text-muted-foreground capitalize">
-					{surgeon.specialty.toLowerCase()}
-				</div>
-			{/if}
-		</div>
-	</div>
-
-	<dl class="grid grid-cols-[max-content_1fr] gap-x-3.5 gap-y-2.5 text-sm">
-		<dt class="text-muted-foreground">Operating room</dt>
-		<dd class="font-medium">
-			{#if room}
-				<span class="t-mono text-xs text-muted-foreground">{room.code}</span> · {room.name}
-			{:else}
-				<span class="text-muted-foreground">unknown</span>
-			{/if}
-		</dd>
-
-		<dt class="text-muted-foreground">When</dt>
-		<dd class="font-medium">
-			{day} ·
-			<span class="t-mono"
-				>{formatLocalTime(booking.startsAt, timezone)}–{formatLocalTime(
-					booking.endsAt,
-					timezone
-				)}</span
-			>
-		</dd>
-
-		<dt class="text-muted-foreground">Operation</dt>
-		<dd class="font-medium">{booking.opType}</dd>
-
-		<dt class="text-muted-foreground">Patient ref</dt>
-		<dd class="t-mono text-xs">{booking.patientRef}</dd>
-
-		{#if booking.notes}
-			<dt class="text-muted-foreground">Notes</dt>
-			<dd class="whitespace-pre-wrap">{booking.notes}</dd>
-		{/if}
-	</dl>
-
-	<div class="mt-6 space-y-2">
-		<div class="flex flex-wrap gap-2">
-			{#if canEdit}
-				<Button variant="outline" size="sm" onclick={onEdit} disabled={acting !== null}>
-					Edit
-				</Button>
-			{/if}
-			{#if canStart}
-				<Button size="sm" onclick={() => transition('start')} disabled={acting !== null}>
-					{acting === 'start' ? 'Starting…' : 'Start'}
-				</Button>
-			{/if}
-			{#if canComplete}
-				<Button size="sm" onclick={() => transition('complete')} disabled={acting !== null}>
-					{acting === 'complete' ? 'Completing…' : 'Complete'}
-				</Button>
-			{/if}
-			{#if canCancel}
-				<Button
-					variant="outline"
-					size="sm"
-					onclick={() => transition('cancel')}
-					disabled={acting !== null}
+<dialog
+	bind:this={drawer}
+	aria-label="Booking"
+	class="drawer"
+	oncancel={onClose}
+	onpointerdown={(e) => {
+		if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) onClose();
+	}}
+>
+	<aside class="panel" aria-label="Booking details">
+		<header class="mb-5 flex items-start justify-between gap-3">
+			<div class="space-y-1.5">
+				<h2 class="text-[17px] font-semibold">Booking</h2>
+				<span
+					class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs tracking-wide uppercase {statusBadgeClass(
+						booking.status
+					)}"
 				>
-					{acting === 'cancel' ? 'Cancelling…' : 'Cancel'}
-				</Button>
+					{booking.status.replace('_', ' ').toLowerCase()}
+				</span>
+			</div>
+			<Button variant="outline" size="sm" onclick={onClose} aria-label="Close panel">Close</Button>
+		</header>
+
+		<!-- Surgeon hero -->
+		<div class="staff" data-tone={surgeonTone(booking.surgeonId)}>
+			<div class="medallion">
+				{#if surgeon}{surgeon.displayName
+						.split(/\s+/)
+						.filter(Boolean)
+						.slice(0, 2)
+						.map((p) => p[0]?.toUpperCase() ?? '')
+						.join('')}{:else}?{/if}
+			</div>
+			<div class="min-w-0">
+				<div class="truncate text-sm font-semibold">
+					{surgeon ? surgeon.displayName : 'Unknown surgeon'}
+				</div>
+				{#if surgeon}
+					<div class="text-xs text-muted-foreground capitalize">
+						{surgeon.specialty.toLowerCase()}
+					</div>
+				{/if}
+			</div>
+		</div>
+
+		<dl class="grid grid-cols-[max-content_1fr] gap-x-3.5 gap-y-2.5 text-sm">
+			<dt class="text-muted-foreground">Operating room</dt>
+			<dd class="font-medium">
+				{#if room}
+					<span class="t-mono text-xs text-muted-foreground">{room.code}</span> · {room.name}
+				{:else}
+					<span class="text-muted-foreground">unknown</span>
+				{/if}
+			</dd>
+
+			<dt class="text-muted-foreground">When</dt>
+			<dd class="font-medium">
+				{day} ·
+				<span class="t-mono"
+					>{formatLocalTime(booking.startsAt, timezone)}–{formatLocalTime(
+						booking.endsAt,
+						timezone
+					)}</span
+				>
+			</dd>
+
+			<dt class="text-muted-foreground">Operation</dt>
+			<dd class="font-medium">{booking.opType}</dd>
+
+			<dt class="text-muted-foreground">Patient ref</dt>
+			<dd class="t-mono text-xs">{booking.patientRef}</dd>
+
+			{#if booking.notes}
+				<dt class="text-muted-foreground">Notes</dt>
+				<dd class="whitespace-pre-wrap">{booking.notes}</dd>
+			{/if}
+		</dl>
+
+		<div class="mt-6 space-y-2">
+			<div class="flex flex-wrap gap-2">
+				{#if canEdit}
+					<Button variant="outline" size="sm" onclick={onEdit} disabled={acting !== null}>
+						Edit
+					</Button>
+				{/if}
+				{#if canStart}
+					<Button size="sm" onclick={() => transition('start')} disabled={acting !== null}>
+						{acting === 'start' ? 'Starting…' : 'Start'}
+					</Button>
+				{/if}
+				{#if canComplete}
+					<Button size="sm" onclick={() => transition('complete')} disabled={acting !== null}>
+						{acting === 'complete' ? 'Completing…' : 'Complete'}
+					</Button>
+				{/if}
+				{#if canCancel}
+					<Button
+						variant="outline"
+						size="sm"
+						onclick={() => transition('cancel')}
+						disabled={acting !== null}
+					>
+						{acting === 'cancel' ? 'Cancelling…' : 'Cancel'}
+					</Button>
+				{/if}
+			</div>
+			{#if !canEdit && !canStart && !canComplete && !canCancel}
+				<p class="text-xs text-muted-foreground">
+					This booking is {booking.status.toLowerCase()} — no actions left.
+				</p>
 			{/if}
 		</div>
-		{#if !canEdit && !canStart && !canComplete && !canCancel}
-			<p class="text-xs text-muted-foreground">
-				This booking is {booking.status.toLowerCase()} — no actions left.
-			</p>
-		{/if}
-	</div>
-</aside>
+		{#if issue}<p role="alert" class="mt-4 text-sm text-destructive">{issue}</p>{/if}
+	</aside>
+</dialog>
 
 <style>
-	.scrim {
-		position: fixed;
+	.staff {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 20px 16px;
+		margin: 26px 0;
+		background: var(--paper);
+		color: var(--tone);
+		border-radius: 14px;
+	}
+	.medallion {
+		display: grid;
+		place-items: center;
+		background: var(--tone);
+		color: var(--paper);
+		border-radius: 50%;
+		font-weight: 600;
+		width: 45px;
+		height: 45px;
+		flex-shrink: 0;
+	}
+
+	.drawer[open] {
+		margin: 0 0 0 auto;
 		inset: 0;
-		z-index: 40;
-		background: rgba(0, 0, 0, 0.34);
-		animation: scrim-fade 0.2s ease;
+		width: min(450px, 100%);
+		height: 100dvh;
+		max-height: 100dvh;
+		max-width: 100vw;
+		padding: 0;
+		animation: panel-in 0.22s var(--ease);
+		border: none;
 	}
 	.panel {
-		position: fixed;
-		inset-block: 0;
-		right: 0;
-		z-index: 50;
 		width: 100%;
-		max-width: 392px;
-		padding: 24px;
-		overflow-y: auto;
-		background: var(--background);
-		border-left: 1px solid var(--border);
-		box-shadow: var(--shadow-2xl);
-		animation: panel-in 0.22s cubic-bezier(0.2, 0.7, 0.3, 1);
+		min-height: 100%;
 	}
-	@keyframes scrim-fade {
-		from {
-			opacity: 0;
+	@media (max-width: 410px) {
+		:global(.k-main) aside.panel[aria-label] {
+			padding: 1.15rem;
 		}
 	}
 	@keyframes panel-in {
 		from {
 			transform: translateX(20px);
 			opacity: 0.4;
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.scrim,
-		.panel {
-			animation: none;
 		}
 	}
 </style>

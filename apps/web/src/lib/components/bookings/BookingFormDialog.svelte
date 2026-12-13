@@ -12,7 +12,7 @@
 	} from '$lib/api/bookings';
 	import type { OperatingRoomDto } from '$lib/api/operatingRooms';
 	import type { SurgeonSummaryDto } from '$lib/api/users';
-	import { isoToLocalParts, localToIso } from '$lib/util/datetime';
+	import { isoToLocalParts, localToIso, timeStringToMinutes } from '$lib/util/datetime';
 
 	interface Props {
 		open: boolean;
@@ -222,17 +222,23 @@
 	function onCancel() {
 		close();
 	}
+	const duration = $derived(
+		startTime && endTime ? timeStringToMinutes(endTime) - timeStringToMinutes(startTime) : 0
+	);
 </script>
 
 <dialog
 	bind:this={dlg}
+	aria-labelledby="booking-heading"
+	data-testid="booking-dialog"
 	oncancel={onCancel}
 	onclose={onCancel}
-	class="h-full max-h-screen w-full rounded-none bg-background p-0 text-foreground shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-sm sm:h-auto sm:max-h-[90vh] sm:max-w-xl sm:rounded-2xl"
+	class="h-full max-h-screen w-full rounded-none bg-background p-0 text-foreground shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-sm sm:h-fit sm:max-h-[90vh] sm:max-w-xl sm:rounded-2xl"
 >
 	<form onsubmit={submit} class="space-y-4 p-6" novalidate>
 		<header class="space-y-1">
-			<h2 class="text-xl font-semibold">
+			{#if duration > 0}<span class="duration">{duration} min</span>{/if}
+			<h2 id="booking-heading" class="text-xl font-semibold">
 				{mode === 'edit' ? 'Edit booking' : 'New booking'}
 			</h2>
 			<p class="text-sm text-muted-foreground">
@@ -269,7 +275,7 @@
 			</div>
 		</div>
 
-		<div class="grid gap-4 sm:grid-cols-3">
+		<div class="time-fields">
 			<div class="space-y-2">
 				<Label for="bf-date">Date</Label>
 				<Input id="bf-date" type="date" bind:value={date} disabled={submitting} required />
@@ -362,3 +368,30 @@
 		</footer>
 	</form>
 </dialog>
+
+<style>
+	.duration {
+		float: right;
+		padding: 5px 10px;
+		color: var(--accent-foreground);
+		background: var(--accent);
+		font: 500 0.84rem var(--font-mono);
+		border-radius: 8px;
+	}
+	.time-fields {
+		display: grid;
+		grid-template-columns: 1.2fr 1fr 1fr;
+		gap: 12px;
+	}
+	@media (max-width: 600px) {
+		.time-fields {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.time-fields > div:first-child {
+			grid-column: 1/-1;
+		}
+		.duration {
+			font-size: 0.77rem;
+		}
+	}
+</style>

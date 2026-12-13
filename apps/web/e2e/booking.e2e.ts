@@ -78,7 +78,7 @@ test('manager can create a booking, hit a conflict, and edit the time', async ({
 	// just that the dialog opened with our OR pre-selected.
 	await orColumn.click({ position: { x: 50, y: 90 } });
 
-	const dialog = page.locator('dialog[open]');
+	const dialog = page.getByTestId('booking-dialog');
 	await expect(dialog).toBeVisible();
 	await expect(dialog.getByText('New booking')).toBeVisible();
 
@@ -181,8 +181,9 @@ test('manager can create a booking, hit a conflict, and edit the time', async ({
 	await expect(panel.getByText(/no actions left/)).toBeVisible();
 
 	// ---- week view: same booking shows up under today's column ------------
-	// Toggle to Week from the header — the side panel can stay open; the
-	// view-toggle button isn't behind it.
+	// The modal drawer owns focus until it closes.
+	await panel.getByRole('button', { name: 'Close panel' }).click();
+	await expect(panel).toBeHidden();
 	await page.getByRole('button', { name: /^Week$/ }).click();
 	// First day in the default week-of grid is today (test starts with
 	// weekFrom=today). The cancelled 11:00–12:00 block should appear in
@@ -196,7 +197,7 @@ test('manager can create a booking, hit a conflict, and edit the time', async ({
 
 	// Prev-week navigation removes today's column out of view; the booking
 	// shouldn't appear in the previous week.
-	await page.getByRole('button', { name: /^← Prev$/ }).click();
+	await page.getByRole('button', { name: /^Previous$/ }).click();
 	await expect(
 		page.locator('[data-testid^="week-col-"]').first().locator('button', { hasText: '11:00–12:00' })
 	).toHaveCount(0);

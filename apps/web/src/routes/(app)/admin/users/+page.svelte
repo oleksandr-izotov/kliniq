@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { surgeonTone } from '$lib/util/visual';
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '$lib/components/ui/button';
@@ -183,7 +184,7 @@
 
 	<!-- Filters -->
 	<form
-		class="grid gap-3 sm:grid-cols-[1fr_auto_auto_auto]"
+		class="filter-bar grid gap-3 sm:grid-cols-[1fr_auto_auto_auto]"
 		onsubmit={(e) => {
 			e.preventDefault();
 			applyFilters();
@@ -265,7 +266,9 @@
 						<tr class="border-t" class:opacity-60={isPending}>
 							<td class="px-3 py-2">
 								<div class="font-medium">
-									{u.displayName}
+									<span class="staff-initial" data-tone={surgeonTone(u.id)} aria-hidden="true"
+										>{u.displayName.trim()[0]}</span
+									>{u.displayName}
 									{#if isSelf}
 										<span class="text-xs text-muted-foreground">(you)</span>
 									{/if}
@@ -354,7 +357,9 @@
 					<div class="flex items-start justify-between gap-3">
 						<div class="min-w-0 space-y-0.5">
 							<div class="truncate font-medium">
-								{u.displayName}
+								<span class="staff-initial" data-tone={surgeonTone(u.id)} aria-hidden="true"
+									>{u.displayName.trim()[0]}</span
+								>{u.displayName}
 								{#if isSelf}
 									<span class="text-xs text-muted-foreground">(you)</span>
 								{/if}

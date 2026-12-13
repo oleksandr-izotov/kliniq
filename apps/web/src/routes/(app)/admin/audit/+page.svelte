@@ -91,7 +91,7 @@
 
 	<!-- Filters -->
 	<form
-		class="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto_auto_auto]"
+		class="filter-bar grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto_auto_auto]"
 		onsubmit={(e) => {
 			e.preventDefault();
 			applyFilters();

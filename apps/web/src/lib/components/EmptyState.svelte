@@ -1,35 +1,31 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	// Branded empty state: a line-art illustration over a one-line "what to do
-	// next" hint. Used wherever a list / table / grid has zero rows so the user
-	// sees guidance instead of a blank panel. Illustrations live in
-	// /static/illustrations as resized webp (see Sprint 6 Day 65) and are
-	// purely decorative — alt="" keeps them out of the accessibility tree.
+	import Calendar from '@lucide/svelte/icons/calendar-days';
+	import Staff from '@lucide/svelte/icons/users';
+	import Door from '@lucide/svelte/icons/door-open';
 	type Props = {
-		/** Path under /static, e.g. "/illustrations/empty-bookings.webp". */
+		/** Legacy illustration identifier, e.g. "/illustrations/empty-bookings.webp". */
 		image: string;
 		title: string;
 		/** One-line hint. Omit when `children` renders richer guidance (e.g. a link). */
 		description?: string;
-		/** Tailwind height for the illustration; smaller for dense lists like the audit log. */
+		/** Icon size, smaller for dense lists like the audit log. */
 		size?: 'sm' | 'md';
 		/** Optional action area (CTA button, link) rendered below the copy. */
 		children?: Snippet;
 	};
 
 	let { image, title, description, size = 'md', children }: Props = $props();
+	const SymbolIcon = $derived(
+		image.includes('rooms') ? Door : image.includes('users') ? Staff : Calendar
+	);
 </script>
 
 <div class="flex flex-col items-center justify-center px-6 py-10 text-center">
-	<img
-		src={image}
-		alt=""
-		aria-hidden="true"
-		loading="lazy"
-		decoding="async"
-		class={['mb-5 w-auto opacity-90 select-none', size === 'sm' ? 'h-24 sm:h-28' : 'h-32 sm:h-40']}
-	/>
+	<div class="empty-art" class:small={size === 'sm'} aria-hidden="true">
+		<SymbolIcon size={34} strokeWidth={1.5} />
+	</div>
 	<h3 class="text-base font-semibold text-foreground">{title}</h3>
 	{#if description}
 		<p class="mt-1 max-w-sm text-sm leading-relaxed text-muted-foreground">{description}</p>
@@ -40,3 +36,33 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	.empty-art {
+		display: grid;
+		place-items: center;
+		position: relative;
+		isolation: isolate;
+		width: 84px;
+		aspect-ratio: 1;
+		margin: 7px 0 27px;
+		background: var(--card);
+		color: var(--primary);
+		border-radius: 24px;
+		border: 1px solid var(--border);
+		box-shadow: 0 6px 24px #2851c713;
+	}
+	.empty-art:after {
+		content: '';
+		position: absolute;
+		inset: 5px;
+		border-radius: 20px;
+		z-index: -1;
+		background: var(--accent);
+		rotate: -9deg;
+	}
+	.small {
+		width: 62px;
+		border-radius: 18px;
+	}
+</style>

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Brand from '$lib/components/Brand.svelte';
+	import Badge from '$lib/components/Badge.svelte';
 	import ModeToggle from '$lib/components/ModeToggle.svelte';
 
 	let { children } = $props();
@@ -9,64 +11,97 @@
 	// error from the 401 the anonymous probe earns, with no functional gain.
 </script>
 
-<!--
-	Mobile (<lg): single column, scrollable, mobile logo at the top of the form.
-	Desktop (>=lg): full-viewport split. Left = full-bleed illustration with
-	the logo overlaid top-left and the tagline overlaid bottom. Right = form
-	panel, vertically centered, scrolls only if the form content overflows.
--->
-<div class="grid bg-background lg:h-screen lg:grid-cols-2 lg:overflow-hidden">
-	<!-- Brand panel — desktop only. Theme-aware schedule illustration with a
-		logo top-left and a tagline bottom over a protection gradient. -->
-	<aside class="relative hidden overflow-hidden bg-muted lg:block">
-		<img
-			src="/illustrations/auth-light.webp"
-			alt=""
-			class="absolute inset-0 h-full w-full object-cover dark:hidden"
-			decoding="async"
-			aria-hidden="true"
-		/>
-		<img
-			src="/illustrations/auth-dark.webp"
-			alt=""
-			class="absolute inset-0 hidden h-full w-full object-cover dark:block"
-			decoding="async"
-			aria-hidden="true"
-		/>
-		<!-- Emerald wash to tie the art to the brand -->
-		<div class="absolute inset-0 bg-primary/10 mix-blend-multiply dark:mix-blend-screen"></div>
-
-		<!-- Logo, top-left corner overlay -->
-		<header class="absolute top-8 left-8 z-10 flex items-center gap-2.5">
-			<img src="/brand/kliniq-icon.svg" alt="Kliniq logo" class="brand-glow size-9 rounded-[9px]" />
-			<span class="text-xl font-bold tracking-[-0.03em] text-foreground">Kliniq</span>
-		</header>
-
-		<!-- Tagline, bottom overlay with a protection gradient so it stays readable -->
-		<div
-			class="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-background via-background/80 to-transparent px-12 pt-32 pb-10"
-		>
-			<p class="t-h2 font-semibold text-foreground">Scheduling for modern clinics.</p>
-			<p class="mt-1 text-sm text-muted-foreground">
-				Bookings, schedules, and audit trails in one place.
-			</p>
-		</div>
-	</aside>
-
-	<!-- Form panel -->
-	<main class="relative flex items-center justify-center overflow-y-auto p-6 lg:p-12">
-		<!-- Ambient aurora behind the form (subtle) -->
-		<div class="aurora" aria-hidden="true"></div>
-		<div class="absolute top-4 right-4 z-10">
-			<ModeToggle />
-		</div>
-		<div class="relative z-10 w-full max-w-sm">
-			<!-- Mobile-only logo (the brand panel is hidden < lg) -->
-			<div class="mb-8 flex items-center gap-2.5 lg:hidden">
-				<img src="/brand/kliniq-icon.svg" alt="Kliniq" class="brand-glow size-8 rounded-lg" />
-				<span class="text-lg font-bold tracking-[-0.03em] text-foreground">Kliniq</span>
-			</div>
-			{@render children()}
-		</div>
-	</main>
+<div class="auth-shell">
+	<aside><Badge /></aside>
+	<header><Brand /><ModeToggle /></header>
+	<main><div class="auth-form">{@render children()}</div></main>
 </div>
+
+<style>
+	.auth-shell {
+		display: grid;
+		grid-template-columns: 48fr 52fr;
+		min-height: 100svh;
+		background: var(--card);
+		position: relative;
+	}
+	aside {
+		position: sticky;
+		top: 0;
+		display: grid;
+		place-items: center;
+		grid-template-columns: 1fr;
+		overflow: hidden;
+		height: 100svh;
+		background: radial-gradient(ellipse at 38% 30%, #46766c 3%, #1a4440 48%, #071516 110%);
+		color: #142344;
+	}
+	:global(.dark) aside {
+		background: radial-gradient(ellipse at 60% 30%, #29665a, #143a34 57%, #081613);
+	}
+	header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		position: absolute;
+		top: 0;
+		width: 100%;
+		padding: clamp(23px, 3vw, 58px);
+		z-index: 2;
+	}
+	main {
+		align-self: center;
+		display: flex;
+		justify-content: center;
+		padding: 115px 32px 80px;
+		min-width: 0;
+	}
+	.auth-form {
+		width: min(100%, 400px);
+		animation: k-enter 0.38s var(--ease);
+	}
+	.auth-form :global([data-slot='card']) {
+		padding: 0;
+		overflow: visible;
+		border: none;
+		box-shadow: none;
+	}
+	.auth-form :global([data-slot='card-header']),
+	.auth-form :global([data-slot='card-content']) {
+		padding: 0;
+	}
+	.auth-form :global([data-slot='card-title']) {
+		font-size: clamp(2.4rem, 3.8vw, 4.4rem);
+		line-height: 1.07;
+		letter-spacing: -0.055em;
+	}
+	.auth-form :global([data-slot='card-description']) {
+		margin-bottom: 14px;
+	}
+	.auth-form :global(input),
+	.auth-form :global([data-slot='button']) {
+		min-height: 48px;
+	}
+	@media (min-width: 821px) {
+		header :global(.k-brand) {
+			color: #fff;
+		}
+		header :global(.k-brand img) {
+			filter: brightness(0) invert(1);
+		}
+	}
+	@media (max-width: 820px) {
+		.auth-shell {
+			display: block;
+		}
+		aside {
+			display: none;
+		}
+		header {
+			position: relative;
+		}
+		main {
+			padding: clamp(36px, 8vh, 85px) 25px 48px;
+		}
+	}
+</style>
