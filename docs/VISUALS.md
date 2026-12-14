@@ -1,5 +1,7 @@
 # Visuals — needed assets and AI prompts
 
+> **Historical (V1).** The current landing page and workspace use Blender renders in [`apps/web/static/kliniq/`](../apps/web/static/kliniq/) instead of the line illustrations planned here.
+
 What images we need, in what order, and exact prompts you can paste into your AI image tool of choice. Generate them now in batches; we plug them into the project later as we hit the relevant features.
 
 ---

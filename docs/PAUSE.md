@@ -1,6 +1,7 @@
 # Pause & resume notes
 
-**Paused:** 2026-05-23, after Sprint 6 Day 65.
+**Paused again:** 2026-12-14, after the redesign and the demo work below. The demo stays live.
+**First pause:** 2026-05-23, after Sprint 6 Day 65.
 **Redeployed:** 2026-09-09 — moved off Hetzner/Coolify onto a self-managed VPS in
 Reykjavík behind nginx. The demo is live again; see the deploy section below and
 [RUNBOOK.md](./RUNBOOK.md) for the current procedure.
@@ -12,9 +13,16 @@ This file is the single entry point for "I'm back, what now?". Read it first, th
 
 ## Where we stopped
 
-- **Live:** https://kliniq.izotov.dev — V1.1 shipped, V1.2 in progress.
-- **Branch:** `main`, clean working tree, everything pushed. Last commit `794de85` (Day 65 empty states), deployed to prod and verified (webp assets serving, liveness 200).
-- **Current sprint:** Sprint 6 (V1.2 — mobile + drag-drop + feedback). Days 61–65 done, **Days 66–70 remaining.**
+- **Live:** https://kliniq.izotov.dev — V1.1 plus the December redesign, seeded demo clinic.
+- **Branch:** `main`, everything pushed and deployed.
+- **Last stretch (2026-12-13 … 14):**
+  - Redesign of the landing page and the whole workspace: deep teal, Blender renders, the surgical light that dissolves into a point cloud, week view, **Find a slot** (`d1b79de`).
+  - CSRF fix: Spring's `CsrfAuthenticationStrategy` cleared the XSRF cookie on every request; rotation now happens in `SessionCookieService.write` (`ed68dee`).
+  - Public demo: a one-click **Try the demo** sign-in (shown when `PUBLIC_DEMO=true`), a seed of 4 rooms, 7 surgeons and ~375 bookings around today, and `DemoClockAdvancer`, which moves statuses as time passes (`899cd2f`).
+  - Find a slot no longer offers time that has already passed today, and offers nothing for a past day.
+  - Fresh screenshots in the README.
+- **Not taken:** a 3D "operating room" section with a fictional robot host was tried on a local stand and dropped. It made the landing page longer without saying anything new about scheduling.
+- **Current sprint:** Sprint 6 (V1.2) is still open at days 66–70, see below.
 
 ### Sprint 6 — what's left
 

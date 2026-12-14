@@ -1,5 +1,7 @@
 # Design System — Kliniq Emerald
 
+> **Historical (V1).** Since the December 2026 redesign the UI uses deep teal with a mint accent, Manrope headings, Inter text and JetBrains Mono for times. The live tokens are in [`apps/web/src/app.css`](../apps/web/src/app.css); this document describes the original emerald system and is kept for its reasoning.
+
 The visual language of Kliniq. Light + dark mode. Tokens encoded in Tailwind config and CSS variables.
 
 ---

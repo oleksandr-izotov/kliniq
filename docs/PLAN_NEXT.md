@@ -17,9 +17,9 @@ So: one evening of foundation, then three features, then the sprint closes.
 
 | | |
 |---|---|
-| Live | `https://kliniq.izotov.dev` — V1.1, seeded demo clinic |
+| Live | `https://kliniq.izotov.dev` — V1.1 + December redesign, living demo clinic |
 | Code | ~16k Kotlin + ~13k Svelte/TS |
-| Tests | 187 backend, 8 Playwright e2e (**e2e not in CI**) |
+| Tests | 188 backend, 15 web unit, 13 Playwright e2e (**e2e not in CI**) — as of 2026-12-14 |
 | Branch coverage | ~60.4% overall, target was 75% on `usecase`/`domain` |
 | API surface | 12 controllers, 43 endpoints, 11 tables |
 | Open from Sprint 6 | days 66–70 |

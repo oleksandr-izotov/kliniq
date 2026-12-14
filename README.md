@@ -30,7 +30,7 @@ Sign in with any of the demo surgeon accounts:
 
 The schedule is pre-seeded with 4 operating rooms, 7 surgeons and ~375 bookings from a week back to two weeks ahead (past cases completed, running cases in progress, a couple cancelled; in demo mode a background job advances statuses as time passes). On the public demo the sign-in page has a one-click **Try the demo** button. The seed is opt-in via the `APP_DEMO_SEED=true` env var so a real clinical deploy never receives it — see [`DemoDataSeeder.kt`](apps/api/src/main/kotlin/com/kliniq/infra/demo/DemoDataSeeder.kt).
 
-**Status:** V1.1 shipped and live. Sprint 6 (mobile layouts, drag-drop reschedule, branded empty states) is done through day 65; what comes next is in [`docs/PLAN_NEXT.md`](docs/PLAN_NEXT.md).
+**Status:** on pause since 2026-12-14, demo stays live. The last stretch brought a full redesign of the landing page and workspace, one-click demo sign-in and a demo schedule that moves with the clock. Where it stopped and how to pick it up: [`docs/PAUSE.md`](docs/PAUSE.md); the plan for the next stretch: [`docs/PLAN_NEXT.md`](docs/PLAN_NEXT.md).
 **Author:** Oleksandr Izotov ([@oleksandr-izotov](https://github.com/oleksandr-izotov))
 **License:** MIT
 
@@ -38,8 +38,17 @@ The schedule is pre-seeded with 4 operating rooms, 7 surgeons and ~375 bookings 
 
 ## Screenshots
 
-| Marketing landing — Luminous | Dashboard — Luminous |
+| Landing page | Sign in with the demo panel |
 | :---: | :---: |
+| [![Landing page](docs/screenshots/landing.webp)](docs/screenshots/landing.webp) | [![Sign in](docs/screenshots/login.webp)](docs/screenshots/login.webp) |
+| **Dashboard** | **Day board, four theatres** |
+| [![Dashboard](docs/screenshots/dashboard.webp)](docs/screenshots/dashboard.webp) | [![Day board](docs/screenshots/schedule.webp)](docs/screenshots/schedule.webp) |
+| **Week view, colour per surgeon** | **Find a slot** |
+| [![Week view](docs/screenshots/schedule-week.webp)](docs/screenshots/schedule-week.webp) | [![Find a slot](docs/screenshots/find-slot.webp)](docs/screenshots/find-slot.webp) |
+
+> Deep teal with one mint accent, light and dark themes. Manrope for headings, Inter for text, JetBrains Mono for times and codes. The theatre renders and the surgical light on the [landing page](apps/web/src/routes/welcome/+page.svelte) come from Blender; you can drag the light to turn it, and it dissolves into a WebGL point cloud as you scroll. The day board draws a red line at the current minute; **Find a slot** searches every active room for the nearest free window of the chosen length and never offers time that has already passed. The landing page speaks German, English and Russian.
+
+---: | :---: |
 | [![Marketing landing](docs/screenshots/landing.webp)](docs/screenshots/landing.webp) | [![Dashboard](docs/screenshots/dashboard.webp)](docs/screenshots/dashboard.webp) |
 | **Schedule day board — Midnight** | **Sign in — Midnight** |
 | [![Schedule day board](docs/screenshots/schedule.webp)](docs/screenshots/schedule.webp) | [![Sign in](docs/screenshots/login.webp)](docs/screenshots/login.webp) |
@@ -216,7 +225,7 @@ Read in this order to onboard:
 5. [`docs/REPO_STRUCTURE.md`](docs/REPO_STRUCTURE.md) — directory layout
 6. [`docs/DECISIONS.md`](docs/DECISIONS.md) — architecture decision records
 7. [`docs/RUNBOOK.md`](docs/RUNBOOK.md) — prod operations
-8. [`docs/STYLE.md`](docs/STYLE.md) — Kliniq Emerald design system
+8. [`docs/STYLE.md`](docs/STYLE.md) — the original Kliniq Emerald design system (V1); the current teal tokens live in [`apps/web/src/app.css`](apps/web/src/app.css)
 9. [`docs/VISUALS.md`](docs/VISUALS.md) — visual style + AI prompts used to generate brand assets
 
 Executable sprint plans:
@@ -226,7 +235,8 @@ Executable sprint plans:
 - [`docs/sprints/SPRINT_2.md`](docs/sprints/SPRINT_2.md) — booking core **✓ done**
 - [`docs/sprints/SPRINT_3.md`](docs/sprints/SPRINT_3.md) — realtime + admin **✓ done**
 - [`docs/sprints/SPRINT_4.md`](docs/sprints/SPRINT_4.md) — V1 ship to prod **✓ done** (v1.0.0)
-- [`docs/sprints/SPRINT_5.md`](docs/sprints/SPRINT_5.md) — V1.1 hardening + UX polish (in progress)
+- [`docs/sprints/SPRINT_5.md`](docs/sprints/SPRINT_5.md) — V1.1 hardening + UX polish **✓ done**
+- [`docs/sprints/SPRINT_6.md`](docs/sprints/SPRINT_6.md) — V1.2 mobile, drag-drop, empty states: days 61–65 done, 66–70 open
 
 ## Working principles
 
