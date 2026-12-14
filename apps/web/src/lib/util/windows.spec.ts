@@ -38,4 +38,21 @@ describe('Day view room availability', () => {
 		).toEqual([['08:26', '12:00']]));
 	it('keeps exact boundaries between bookings', () =>
 		expect(windows(slot('07:00', '09:00'), slot('10:15', '12:00'))).toEqual([['09:00', '10:15']]));
+	it('starts today no earlier than the next five minutes', () =>
+		expect(
+			roomWindows([slot('09:00', '10:00')], date, 'Europe/Berlin', 420, 720, '2026-01-21T07:41:10Z')
+		).toEqual([
+			{ start: 525, end: 540 },
+			{ start: 600, end: 720 }
+		]));
+	it('drops windows that are already over today', () =>
+		expect(
+			roomWindows([slot('09:00', '10:00')], date, 'Europe/Berlin', 420, 720, '2026-01-21T09:30Z')
+		).toEqual([{ start: 630, end: 720 }]));
+	it('offers nothing for a past day and the full day for a future one', () => {
+		expect(roomWindows([], date, 'Europe/Berlin', 420, 720, '2026-01-22T06:00Z')).toEqual([]);
+		expect(roomWindows([], date, 'Europe/Berlin', 420, 720, '2026-01-20T15:00Z')).toEqual([
+			{ start: 420, end: 720 }
+		]);
+	});
 });

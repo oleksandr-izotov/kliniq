@@ -40,7 +40,14 @@
 			.filter((r) => r.status === 'ACTIVE')
 			.map((r) => ({
 				...r,
-				gaps: roomWindows(r.bookings, schedule.date, schedule.timezone, openAt, closeAt)
+				gaps: roomWindows(
+					r.bookings,
+					schedule.date,
+					schedule.timezone,
+					openAt,
+					closeAt,
+					new Date().toISOString()
+				)
 			}))
 	);
 	const choices = $derived(
